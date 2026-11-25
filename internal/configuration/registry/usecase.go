@@ -99,6 +99,7 @@ func NewUseCaseRegistry(
 	lpRegistry *LiquidityProvider,
 	messaging *Messaging,
 	mutexes entities.ApplicationMutexes,
+	timeouts environment.ApplicationTimeouts,
 ) *UseCaseRegistry {
 	env.ColdWallet.FillWithDefaults()
 	peginEnv := env.Pegin.FillWithDefaults()
@@ -158,6 +159,7 @@ func NewUseCaseRegistry(
 			mutexes.RskWalletMutex(),
 			messaging.AlertSender,
 			env.Provider.AlertRecipientEmail,
+			timeouts.MiningWait.Seconds(),
 		),
 		cleanExpiredQuotesUseCase: watcher.NewCleanExpiredQuotesUseCase(
 			databaseRegistry.PeginRepository,
