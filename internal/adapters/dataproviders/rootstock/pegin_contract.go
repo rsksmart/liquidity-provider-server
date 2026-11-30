@@ -101,7 +101,7 @@ func (peginContract *peginContractImpl) Withdraw(amount *entities.Wei) error {
 	if dataErr != nil {
 		return dataErr
 	}
-	_, revert := peginContract.contract.CallRaw(&bind.CallOpts{}, callData)
+	_, revert := peginContract.contract.CallRaw(&bind.CallOpts{From: peginContract.signer.Address()}, callData)
 	parsedRevert, err := ParseRevertReason(peginContract.abis.Flyover, revert)
 	if err != nil && parsedRevert == nil {
 		return fmt.Errorf("error parsing withdraw result: %w", err)
@@ -114,12 +114,9 @@ func (peginContract *peginContractImpl) Withdraw(amount *entities.Wei) error {
 		Signer: peginContract.signer.Sign,
 	}
 
-	receipt, err := rskRetry(peginContract.retryParams.Retries, peginContract.retryParams.Sleep,
-		func() (*geth.Receipt, error) {
-			return awaitTx(peginContract.client, peginContract.miningTimeout, "Withdraw", func() (*geth.Transaction, error) {
-				return bind.Transact(peginContract.contract, opts, callData)
-			})
-		})
+	receipt, err := awaitTx(peginContract.client, peginContract.miningTimeout, "Withdraw", func() (*geth.Transaction, error) {
+		return bind.Transact(peginContract.contract, opts, callData)
+	})
 
 	if err != nil {
 		return fmt.Errorf("withdraw error: %w", err)
