@@ -60,6 +60,15 @@ type PegInRequestedEvent struct {
 	CallSuccess bool
 }
 
+type PegInClaimRecord struct {
+	Claimer       string
+	Success       bool
+	FrontedAmount *entities.Wei
+	FeeAtClaim    *entities.Wei
+	GasFeeAtClaim *entities.Wei
+	RequestBlock  uint64
+}
+
 type ProviderRegistrationParams struct {
 	Name       string                          `validate:"required"`
 	ApiBaseUrl string                          `validate:"required"`
@@ -120,6 +129,7 @@ type PeginContract interface {
 	EstimateRequestPegInGas(txConfig TransactionConfig, params RequestPegInParams) (uint64, error)
 	RequestPegIn(txConfig TransactionConfig, params RequestPegInParams) (TransactionReceipt, error)
 	PegInRequestedEvent(receipt TransactionReceipt) (PegInRequestedEvent, error)
+	GetPegInClaim(pegInID string) (PegInClaimRecord, error)
 }
 
 type PegoutContract interface {
