@@ -152,6 +152,7 @@ func newClaimPegInFixturesWithRetryInterval(belowMinimumRetryInterval time.Durat
 		f.liquidityMutex,
 		f.walletMutex,
 		belowMinimumRetryInterval,
+		claimClaimer,
 	)
 	return f
 }
@@ -264,6 +265,13 @@ func (f *claimPegInFixtures) expectSubmittedClaim() (added *rootstock.PegInClaim
 	f.expectDryRun(claimValue(), nil)
 	f.expectFunding(claimValue(), claimRequiredBalance())
 	return f.expectAdd(nil)
+}
+
+func (f *claimPegInFixtures) expectShortWallet(walletBalance, contractBalance *entities.Wei) {
+	f.expectPreparedClaim()
+	f.expectDryRun(claimValue(), nil)
+	f.expectFunding(claimValue(), walletBalance)
+	f.pegIn.EXPECT().GetBalance(claimClaimer).Return(contractBalance, nil).Once()
 }
 
 func TestClaimPegInUseCase_Run_ClaimsAConfirmedDeposit(t *testing.T) {
@@ -674,20 +682,119 @@ func TestClaimPegInUseCase_Run_ReturnsAnUnexpectedDryRunError(t *testing.T) {
 	f.assertExpectations(t)
 }
 
-func TestClaimPegInUseCase_Run_SkipsWhenTheWalletCantCoverTheClaim(t *testing.T) {
+func TestClaimPegInUseCase_Run_SkipsWhenTheWalletAndTheContractBalanceCantCoverTheClaim(t *testing.T) {
 	f := newClaimPegInFixtures()
-	f.expectPreparedClaim()
-	f.expectDryRun(claimValue(), nil)
-	balance := new(entities.Wei).Sub(claimRequiredBalance(), entities.NewWei(1))
-	f.expectFunding(claimValue(), balance)
-	defer test.AssertLogContains(t, pegin.LogPegInClaimInsufficientBalance(
-		claimRskAddress, claimDepositTxID, balance, claimRequiredBalance(),
+	walletBalance := entities.NewWei(1000)
+	contractBalance := new(entities.Wei).Sub(claimRequiredBalance(), entities.NewWei(1001))
+	f.expectShortWallet(walletBalance, contractBalance)
+	defer test.AssertLogContains(t, pegin.LogPegInClaimInsufficientFunds(
+		claimRskAddress, claimDepositTxID, walletBalance, contractBalance, claimRequiredBalance(),
 	))()
 
 	require.NoError(t, f.run())
 	f.claims.AssertNotCalled(t, "Add", mock.Anything, mock.Anything)
 	f.pegIn.AssertNotCalled(t, "RequestPegIn", mock.Anything, mock.Anything)
 	assert.True(t, f.walletMutex.TryLock(), "the wallet mutex is released after a skipped claim")
+	f.assertExpectations(t)
+}
+
+func TestClaimPegInUseCase_Run_WithdrawsTheWholeContractBalanceWhenTheWalletCantCoverTheClaim(t *testing.T) {
+	f := newClaimPegInFixtures()
+	walletBalance := entities.NewWei(1000)
+	contractBalance := claimRequiredBalance()
+	f.expectShortWallet(walletBalance, contractBalance)
+	f.pegIn.EXPECT().Withdraw(contractBalance).Return(nil).Once()
+	f.wallet.EXPECT().GetBalance(mock.Anything).Return(new(entities.Wei).Add(walletBalance, contractBalance), nil).Once()
+	added := f.expectAdd(nil)
+	f.expectSend(claimReceipt(), nil)
+	f.expectEvent(claimEvent(true, claimPegInID), nil)
+	updated := f.expectUpdate(nil)
+	defer test.AssertLogContains(t, pegin.LogPegInClaimWithdrawingContractBalance(claimRskAddress, claimDepositTxID, contractBalance))()
+
+	require.NoError(t, f.run())
+
+	assert.Equal(t, expectedClaim(rootstock.PegInClaimSubmitting, *added), *added)
+	claimed := expectedClaim(rootstock.PegInClaimClaimed, *updated)
+	claimed.TxHash = claimTxHash
+	claimed.CallSuccess = true
+	assert.Equal(t, claimed, *updated)
+	f.assertExpectations(t)
+}
+
+func TestClaimPegInUseCase_Run_WithdrawsUnderTheLiquidityAndWalletMutexes(t *testing.T) {
+	f := newClaimPegInFixtures()
+	f.expectShortWallet(entities.NewWei(0), claimRequiredBalance())
+	f.pegIn.EXPECT().Withdraw(claimRequiredBalance()).RunAndReturn(func(*entities.Wei) error {
+		assertMutexHeld(t, f.liquidityMutex, "the withdraw runs under the liquidity mutex")
+		assertMutexHeld(t, f.walletMutex, "the withdraw runs under the wallet mutex")
+		return nil
+	}).Once()
+	f.wallet.EXPECT().GetBalance(mock.Anything).Return(claimRequiredBalance(), nil).Once()
+	f.expectAdd(nil)
+	f.expectSend(claimReceipt(), nil)
+	f.expectEvent(claimEvent(true, claimPegInID), nil)
+	f.expectUpdate(nil)
+
+	require.NoError(t, f.run())
+	f.assertExpectations(t)
+}
+
+func TestClaimPegInUseCase_Run_SkipsWhenTheWalletIsStillShortAfterTheWithdraw(t *testing.T) {
+	f := newClaimPegInFixtures()
+	walletBalance := entities.NewWei(1000)
+	contractBalance := new(entities.Wei).Sub(claimRequiredBalance(), walletBalance)
+	f.expectShortWallet(walletBalance, contractBalance)
+	f.pegIn.EXPECT().Withdraw(contractBalance).Return(nil).Once()
+	balanceAfterWithdraw := new(entities.Wei).Sub(claimRequiredBalance(), entities.NewWei(1))
+	f.wallet.EXPECT().GetBalance(mock.Anything).Return(balanceAfterWithdraw, nil).Once()
+	defer test.AssertLogContains(t, pegin.LogPegInClaimInsufficientBalance(
+		claimRskAddress, claimDepositTxID, balanceAfterWithdraw, claimRequiredBalance(),
+	))()
+
+	require.NoError(t, f.run())
+	assert.True(t, f.walletMutex.TryLock(), "the wallet mutex is released after a skipped claim")
+	f.assertExpectations(t)
+}
+
+func TestClaimPegInUseCase_Run_ReturnsTheContractBalanceReadError(t *testing.T) {
+	f := newClaimPegInFixtures()
+	f.expectPreparedClaim()
+	f.expectDryRun(claimValue(), nil)
+	f.expectFunding(claimValue(), entities.NewWei(1000))
+	f.pegIn.EXPECT().GetBalance(claimClaimer).Return(nil, assert.AnError).Once()
+
+	err := f.run()
+
+	require.ErrorIs(t, err, assert.AnError)
+	require.ErrorContains(t, err, string(usecases.ClaimPegInId))
+	assert.True(t, f.walletMutex.TryLock(), "the wallet mutex is released after a failed contract balance read")
+	f.assertExpectations(t)
+}
+
+func TestClaimPegInUseCase_Run_ReturnsTheWithdrawError(t *testing.T) {
+	f := newClaimPegInFixtures()
+	f.expectShortWallet(entities.NewWei(1000), claimRequiredBalance())
+	f.pegIn.EXPECT().Withdraw(claimRequiredBalance()).Return(assert.AnError).Once()
+
+	err := f.run()
+
+	require.ErrorIs(t, err, assert.AnError)
+	require.ErrorContains(t, err, string(usecases.ClaimPegInId))
+	assert.True(t, f.walletMutex.TryLock(), "the wallet mutex is released after a failed withdraw")
+	f.assertExpectations(t)
+}
+
+func TestClaimPegInUseCase_Run_ReturnsTheWalletBalanceReadErrorAfterTheWithdraw(t *testing.T) {
+	f := newClaimPegInFixtures()
+	f.expectShortWallet(entities.NewWei(1000), claimRequiredBalance())
+	f.pegIn.EXPECT().Withdraw(claimRequiredBalance()).Return(nil).Once()
+	f.wallet.EXPECT().GetBalance(mock.Anything).Return(nil, assert.AnError).Once()
+
+	err := f.run()
+
+	require.ErrorIs(t, err, assert.AnError)
+	require.ErrorContains(t, err, string(usecases.ClaimPegInId))
+	assert.True(t, f.walletMutex.TryLock(), "the wallet mutex is released after a failed balance read")
 	f.assertExpectations(t)
 }
 

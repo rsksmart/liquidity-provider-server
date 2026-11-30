@@ -46,6 +46,7 @@ type ClaimPegInUseCase struct {
 	belowMinimumRetryInterval time.Duration
 	belowMinimumRetryAt       map[pegInDeposit]time.Time
 	belowMinimumMutex         sync.Mutex
+	lpRskAddress              string
 }
 
 func NewClaimPegInUseCase(
@@ -57,6 +58,7 @@ func NewClaimPegInUseCase(
 	peginLiquidityMutex sync.Locker,
 	rskWalletMutex sync.Locker,
 	belowMinimumRetryInterval time.Duration,
+	lpRskAddress string,
 ) *ClaimPegInUseCase {
 	return &ClaimPegInUseCase{
 		claims:                    claims,
@@ -68,6 +70,7 @@ func NewClaimPegInUseCase(
 		rskWalletMutex:            rskWalletMutex,
 		belowMinimumRetryInterval: belowMinimumRetryInterval,
 		belowMinimumRetryAt:       make(map[pegInDeposit]time.Time),
+		lpRskAddress:              lpRskAddress,
 	}
 }
 
@@ -357,7 +360,7 @@ func (useCase *ClaimPegInUseCase) addFundedClaim(
 	request pegInClaimRequest,
 	gas pegInClaimGas,
 ) (rootstock.PegInClaim, error) {
-	if err := useCase.checkWalletCoversClaim(ctx, request, gas); err != nil {
+	if err := useCase.ensureWalletCoversClaim(ctx, request, gas); err != nil {
 		return rootstock.PegInClaim{}, err
 	}
 	claim := request.newClaim(rootstock.PegInClaimSubmitting)
@@ -393,17 +396,39 @@ func (useCase *ClaimPegInUseCase) estimateClaimGas(ctx context.Context, request 
 	return pegInClaimGas{limit: limit, price: price}, nil
 }
 
-func (useCase *ClaimPegInUseCase) checkWalletCoversClaim(ctx context.Context, request pegInClaimRequest, gas pegInClaimGas) error {
+func (useCase *ClaimPegInUseCase) ensureWalletCoversClaim(ctx context.Context, request pegInClaimRequest, gas pegInClaimGas) error {
 	balance, err := useCase.rskWallet.GetBalance(ctx)
 	if err != nil {
 		return err
 	}
 	required := new(entities.Wei).Add(request.value, gas.cost())
+	if balance.Cmp(required) >= 0 {
+		return nil
+	}
+	if err = useCase.withdrawContractBalance(request, balance, required); err != nil {
+		return err
+	}
+	if balance, err = useCase.rskWallet.GetBalance(ctx); err != nil {
+		return err
+	}
 	if balance.Cmp(required) < 0 {
 		log.Warn(LogPegInClaimInsufficientBalance(request.watch.RskAddress, request.depositTxID, balance, required))
 		return errPegInClaimSkipped
 	}
 	return nil
+}
+
+func (useCase *ClaimPegInUseCase) withdrawContractBalance(request pegInClaimRequest, walletBalance, required *entities.Wei) error {
+	contractBalance, err := useCase.contracts.PegIn.GetBalance(useCase.lpRskAddress)
+	if err != nil {
+		return err
+	}
+	if new(entities.Wei).Add(walletBalance, contractBalance).Cmp(required) < 0 {
+		log.Warn(LogPegInClaimInsufficientFunds(request.watch.RskAddress, request.depositTxID, walletBalance, contractBalance, required))
+		return errPegInClaimSkipped
+	}
+	log.Info(LogPegInClaimWithdrawingContractBalance(request.watch.RskAddress, request.depositTxID, contractBalance))
+	return useCase.contracts.PegIn.Withdraw(contractBalance)
 }
 
 func (useCase *ClaimPegInUseCase) updateSentClaim(
