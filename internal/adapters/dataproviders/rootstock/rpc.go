@@ -110,6 +110,21 @@ func (rpc *rskjRpcServer) FindTransactionReceipt(ctx context.Context, hash strin
 	return receipt, err
 }
 
+func (rpc *rskjRpcServer) IsTransactionPending(ctx context.Context, hash string) (bool, error) {
+	if _, err := hex.DecodeString(strings.TrimPrefix(hash, "0x")); err != nil {
+		return false, errors.New("invalid transaction hash")
+	}
+	pending, err := rskRetryExcept(rpc.retryParams, ethereum.NotFound,
+		func() (bool, error) {
+			_, isPending, rpcError := rpc.client.TransactionByHash(ctx, common.HexToHash(hash))
+			return isPending, rpcError
+		})
+	if errors.Is(err, ethereum.NotFound) {
+		return false, nil
+	}
+	return pending, err
+}
+
 func (rpc *rskjRpcServer) transactionReceipt(ctx context.Context, hash string, noRetryError error) (blockchain.TransactionReceipt, error) {
 	_, err := hex.DecodeString(strings.TrimPrefix(hash, "0x"))
 	if err != nil {
