@@ -145,7 +145,7 @@ func NewUseCaseRegistry(
 			crypto.Keccak256,
 			mutexes.PeginLiquidityMutex(),
 			mutexes.RskWalletMutex(),
-			lpRegistry.LiquidityProvider.RskAddress(),
+			lpRegistry.LiquidityProvider,
 		),
 		cleanExpiredQuotesUseCase: watcher.NewCleanExpiredQuotesUseCase(
 			databaseRegistry.PeginRepository,

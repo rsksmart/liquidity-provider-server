@@ -10,6 +10,7 @@ import (
 
 	"github.com/rsksmart/liquidity-provider-server/internal/entities"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/blockchain"
+	"github.com/rsksmart/liquidity-provider-server/internal/entities/liquidity_provider"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/rootstock"
 	"github.com/rsksmart/liquidity-provider-server/internal/usecases"
 	log "github.com/sirupsen/logrus"
@@ -35,7 +36,7 @@ type ClaimPegInUseCase struct {
 	hashFunction        entities.HashFunction
 	peginLiquidityMutex sync.Locker
 	rskWalletMutex      sync.Locker
-	lpRskAddress        string
+	provider            liquidity_provider.LiquidityProvider
 }
 
 func NewClaimPegInUseCase(
@@ -46,7 +47,7 @@ func NewClaimPegInUseCase(
 	hashFunction entities.HashFunction,
 	peginLiquidityMutex sync.Locker,
 	rskWalletMutex sync.Locker,
-	lpRskAddress string,
+	provider liquidity_provider.LiquidityProvider,
 ) *ClaimPegInUseCase {
 	return &ClaimPegInUseCase{
 		claims:              claims,
@@ -56,7 +57,7 @@ func NewClaimPegInUseCase(
 		hashFunction:        hashFunction,
 		peginLiquidityMutex: peginLiquidityMutex,
 		rskWalletMutex:      rskWalletMutex,
-		lpRskAddress:        lpRskAddress,
+		provider:            provider,
 	}
 }
 
@@ -378,7 +379,7 @@ func (useCase *ClaimPegInUseCase) ensureWalletCoversClaim(ctx context.Context, r
 }
 
 func (useCase *ClaimPegInUseCase) withdrawContractBalance(request pegInClaimRequest, walletBalance, required *entities.Wei) error {
-	contractBalance, err := useCase.contracts.PegIn.GetBalance(useCase.lpRskAddress)
+	contractBalance, err := useCase.contracts.PegIn.GetBalance(useCase.provider.RskAddress())
 	if err != nil {
 		return err
 	}

@@ -30,6 +30,7 @@ const (
 	claimPegInID               = "3f32e6864ca536da70ae7ada3a0cb9c2a11b97c8a0ef9458d0f2eee6756ff8f0"
 	claimTxHash                = "0x7a3c5e8f9b1d2a4c6e8f0a2b4c6d8e0f1a3b5c7d9e1f3a5b7c9d1e3f5a7b9c1d"
 	claimClaimer               = "0x9D93929A9099be4355fC2389FbF253982F9dF47c"
+	claimProviderAddress       = "0x9d93929a9099be4355fc2389fbf253982f9df47c"
 	claimGasLimit              = uint64(300000)
 	claimRequiredConfirmations = uint64(6)
 )
@@ -122,6 +123,7 @@ type claimPegInFixtures struct {
 	btcRpc         *mocks.BtcRpcMock
 	rskRpc         *mocks.RootstockRpcServerMock
 	wallet         *mocks.RskSignerWalletMock
+	provider       *mocks.ProviderMock
 	liquidityMutex *sync.Mutex
 	walletMutex    *sync.Mutex
 	useCase        *pegin.ClaimPegInUseCase
@@ -136,6 +138,7 @@ func newClaimPegInFixtures() *claimPegInFixtures {
 		btcRpc:         &mocks.BtcRpcMock{},
 		rskRpc:         &mocks.RootstockRpcServerMock{},
 		wallet:         &mocks.RskSignerWalletMock{},
+		provider:       &mocks.ProviderMock{},
 		liquidityMutex: &sync.Mutex{},
 		walletMutex:    &sync.Mutex{},
 	}
@@ -147,7 +150,7 @@ func newClaimPegInFixtures() *claimPegInFixtures {
 		crypto.Keccak256,
 		f.liquidityMutex,
 		f.walletMutex,
-		claimClaimer,
+		f.provider,
 	)
 	return f
 }
@@ -173,6 +176,7 @@ func (f *claimPegInFixtures) assertExpectations(t *testing.T) {
 	f.btcRpc.AssertExpectations(t)
 	f.rskRpc.AssertExpectations(t)
 	f.wallet.AssertExpectations(t)
+	f.provider.AssertExpectations(t)
 }
 
 func (f *claimPegInFixtures) expectNoStoredClaim() {
@@ -266,7 +270,8 @@ func (f *claimPegInFixtures) expectShortWallet(walletBalance, contractBalance *e
 	f.expectPreparedClaim()
 	f.expectDryRun(claimValue(), nil)
 	f.expectFunding(claimValue(), walletBalance)
-	f.pegIn.EXPECT().GetBalance(claimClaimer).Return(contractBalance, nil).Once()
+	f.provider.On("RskAddress").Return(claimProviderAddress).Once()
+	f.pegIn.EXPECT().GetBalance(claimProviderAddress).Return(contractBalance, nil).Once()
 }
 
 func TestClaimPegInUseCase_Run_ClaimsAConfirmedDeposit(t *testing.T) {
@@ -666,7 +671,8 @@ func TestClaimPegInUseCase_Run_ReturnsTheContractBalanceReadError(t *testing.T) 
 	f.expectPreparedClaim()
 	f.expectDryRun(claimValue(), nil)
 	f.expectFunding(claimValue(), entities.NewWei(1000))
-	f.pegIn.EXPECT().GetBalance(claimClaimer).Return(nil, assert.AnError).Once()
+	f.provider.On("RskAddress").Return(claimProviderAddress).Once()
+	f.pegIn.EXPECT().GetBalance(claimProviderAddress).Return(nil, assert.AnError).Once()
 
 	err := f.run()
 
