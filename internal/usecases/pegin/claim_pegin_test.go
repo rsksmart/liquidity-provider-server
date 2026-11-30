@@ -31,6 +31,9 @@ const (
 	claimTxHash                = "0x7a3c5e8f9b1d2a4c6e8f0a2b4c6d8e0f1a3b5c7d9e1f3a5b7c9d1e3f5a7b9c1d"
 	claimClaimer               = "0x9D93929A9099be4355fC2389FbF253982F9dF47c"
 	claimProviderAddress       = "0x9d93929a9099be4355fc2389fbf253982f9df47c"
+	claimOtherProvider         = "0x4f2F3A7C2bE3b0e9F8a1D6c3B5e7A9d1C3e5F7a9"
+	claimRequestBlock          = uint64(4321)
+	claimMiningWait            = 5 * time.Minute
 	claimGasLimit              = uint64(300000)
 	claimRequiredConfirmations = uint64(6)
 )
@@ -124,6 +127,7 @@ type claimPegInFixtures struct {
 	rskRpc         *mocks.RootstockRpcServerMock
 	wallet         *mocks.RskSignerWalletMock
 	provider       *mocks.ProviderMock
+	bridge         *mocks.BridgeMock
 	liquidityMutex *sync.Mutex
 	walletMutex    *sync.Mutex
 	useCase        *pegin.ClaimPegInUseCase
@@ -143,12 +147,13 @@ func newClaimPegInFixturesWithRetryInterval(belowMinimumRetryInterval time.Durat
 		rskRpc:         &mocks.RootstockRpcServerMock{},
 		wallet:         &mocks.RskSignerWalletMock{},
 		provider:       &mocks.ProviderMock{},
+		bridge:         &mocks.BridgeMock{},
 		liquidityMutex: &sync.Mutex{},
 		walletMutex:    &sync.Mutex{},
 	}
 	f.useCase = pegin.NewClaimPegInUseCase(
 		f.claims,
-		blockchain.RskContracts{PegIn: f.pegIn, FlyoverConfigurations: f.configurations, PauseRegistry: f.pauseRegistry},
+		blockchain.RskContracts{PegIn: f.pegIn, FlyoverConfigurations: f.configurations, PauseRegistry: f.pauseRegistry, Bridge: f.bridge},
 		blockchain.Rpc{Btc: f.btcRpc, Rsk: f.rskRpc},
 		f.wallet,
 		crypto.Keccak256,
@@ -156,6 +161,7 @@ func newClaimPegInFixturesWithRetryInterval(belowMinimumRetryInterval time.Durat
 		f.walletMutex,
 		belowMinimumRetryInterval,
 		f.provider,
+		claimMiningWait,
 	)
 	return f
 }
@@ -182,6 +188,7 @@ func (f *claimPegInFixtures) assertExpectations(t *testing.T) {
 	f.rskRpc.AssertExpectations(t)
 	f.wallet.AssertExpectations(t)
 	f.provider.AssertExpectations(t)
+	f.bridge.AssertExpectations(t)
 }
 
 func (f *claimPegInFixtures) expectNoStoredClaim() {
@@ -262,6 +269,33 @@ func (f *claimPegInFixtures) expectSend(receipt blockchain.TransactionReceipt, e
 
 func (f *claimPegInFixtures) expectEvent(event blockchain.PegInRequestedEvent, err error) {
 	f.pegIn.EXPECT().PegInRequestedEvent(claimReceipt()).Return(event, err).Once()
+}
+
+func claimRecord(claimer string, requestBlock uint64) blockchain.PegInClaimRecord {
+	return blockchain.PegInClaimRecord{
+		Claimer:       claimer,
+		Success:       true,
+		FrontedAmount: claimValue(),
+		FeeAtClaim:    claimFee(),
+		GasFeeAtClaim: claimGasFee(),
+		RequestBlock:  requestBlock,
+	}
+}
+
+func unclaimedRecord() blockchain.PegInClaimRecord {
+	return blockchain.PegInClaimRecord{
+		FrontedAmount: entities.NewWei(0),
+		FeeAtClaim:    entities.NewWei(0),
+		GasFeeAtClaim: entities.NewWei(0),
+	}
+}
+
+func (f *claimPegInFixtures) expectClaimRecord(record blockchain.PegInClaimRecord, err error) {
+	f.pegIn.EXPECT().GetPegInClaim(claimPegInID).Return(record, err).Once()
+}
+
+func (f *claimPegInFixtures) expectProviderAddress() {
+	f.provider.On("RskAddress").Return(claimProviderAddress).Once()
 }
 
 func (f *claimPegInFixtures) expectSubmittedClaim() (added *rootstock.PegInClaim) {
@@ -346,7 +380,7 @@ func TestClaimPegInUseCase_Run_SkipsADepositWithAStoredClaim(t *testing.T) {
 		t.Run(string(state), func(t *testing.T) {
 			log.SetLevel(log.DebugLevel)
 			f := newClaimPegInFixtures()
-			stored := rootstock.PegInClaim{RskAddress: claimRskAddress, DepositTxID: claimDepositTxID, State: state}
+			stored := rootstock.PegInClaim{RskAddress: claimRskAddress, DepositTxID: claimDepositTxID, State: state, UpdatedAt: time.Now().UTC()}
 			f.claims.EXPECT().Get(mock.Anything, claimRskAddress, claimDepositTxID).Return(&stored, nil).Once()
 			defer test.AssertLogContains(t, pegin.LogPegInClaimAlreadyStored(claimRskAddress, claimDepositTxID, state))()
 
@@ -621,6 +655,8 @@ func TestClaimPegInUseCase_Run_RecordsARaceLostInTheDryRun(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectPreparedClaim()
 	f.expectDryRun(claimValue(), blockchain.PegInAlreadyProcessedError)
+	f.expectClaimRecord(claimRecord(claimOtherProvider, claimRequestBlock), nil)
+	f.expectProviderAddress()
 	added := f.expectAdd(nil)
 	defer test.AssertLogContains(t, pegin.LogPegInClaimRaceLost(claimRskAddress, claimDepositTxID))()
 
@@ -635,6 +671,8 @@ func TestClaimPegInUseCase_Run_IgnoresARaceLostClaimStoredMeanwhile(t *testing.T
 	f := newClaimPegInFixtures()
 	f.expectPreparedClaim()
 	f.expectDryRun(claimValue(), blockchain.PegInAlreadyProcessedError)
+	f.expectClaimRecord(claimRecord(claimOtherProvider, claimRequestBlock), nil)
+	f.expectProviderAddress()
 	f.expectAdd(rootstock.PegInClaimExistsError)
 
 	require.NoError(t, f.run())
@@ -645,6 +683,8 @@ func TestClaimPegInUseCase_Run_ReturnsTheRaceLostStoreError(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectPreparedClaim()
 	f.expectDryRun(claimValue(), blockchain.PegInAlreadyProcessedError)
+	f.expectClaimRecord(claimRecord(claimOtherProvider, claimRequestBlock), nil)
+	f.expectProviderAddress()
 	f.expectAdd(assert.AnError)
 
 	err := f.run()
@@ -826,6 +866,8 @@ func TestClaimPegInUseCase_Run_RecordsARaceLostInTheGasEstimate(t *testing.T) {
 	f.expectDryRun(claimValue(), nil)
 	f.pegIn.EXPECT().EstimateRequestPegInGas(blockchain.NewTransactionConfig(claimValue(), 0, nil), claimParams()).
 		Return(uint64(0), blockchain.PegInAlreadyProcessedError).Once()
+	f.expectClaimRecord(claimRecord(claimOtherProvider, claimRequestBlock), nil)
+	f.expectProviderAddress()
 	added := f.expectAdd(nil)
 	logged := test.AssertLogContains(t, pegin.LogPegInClaimRaceLost(claimRskAddress, claimDepositTxID))
 
@@ -884,6 +926,8 @@ func TestClaimPegInUseCase_Run_RecordsARaceLostAtMining(t *testing.T) {
 	f.expectSubmittedClaim()
 	reverted := blockchain.TransactionReceipt{TransactionHash: claimTxHash}
 	f.expectSend(reverted, errors.Join(blockchain.TxFailedError, blockchain.PegInAlreadyProcessedError))
+	f.expectClaimRecord(claimRecord(claimOtherProvider, claimRequestBlock), nil)
+	f.expectProviderAddress()
 	updated := f.expectUpdate(nil)
 	defer test.AssertLogContains(t, pegin.LogPegInClaimRaceLost(claimRskAddress, claimDepositTxID))()
 
