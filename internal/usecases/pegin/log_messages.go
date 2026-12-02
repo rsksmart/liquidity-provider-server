@@ -35,6 +35,14 @@ func LogPegInClaimInsufficientBalance(rskAddress, depositTxID string, balance, r
 	return fmt.Sprintf("Wallet balance of %v wei can't claim PegIn deposit %s for %s, which needs %v wei", balance, depositTxID, rskAddress, required)
 }
 
+func LogPegInClaimInsufficientFunds(rskAddress, depositTxID string, walletBalance, contractBalance, required *entities.Wei) string {
+	return fmt.Sprintf("Wallet balance of %v wei and PegIn contract balance of %v wei can't claim PegIn deposit %s for %s, which needs %v wei", walletBalance, contractBalance, depositTxID, rskAddress, required)
+}
+
+func LogPegInClaimWithdrawingContractBalance(rskAddress, depositTxID string, contractBalance *entities.Wei) string {
+	return fmt.Sprintf("Withdrawing the PegIn contract balance of %v wei to the wallet to claim PegIn deposit %s for %s", contractBalance, depositTxID, rskAddress)
+}
+
 func LogPegInClaimRaceLost(rskAddress, depositTxID string) string {
 	return fmt.Sprintf("PegIn deposit %s for %s was claimed by another liquidity provider", depositTxID, rskAddress)
 }
