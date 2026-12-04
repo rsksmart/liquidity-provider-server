@@ -16,6 +16,7 @@ const (
 	AlertSubjectHotWalletLowLiquidityCritical = "Hot wallet: Critical low liquidity, refill required"
 	AlertSubjectNodeReorg                     = "Node Blockchain Reorganization"
 	AlertSubjectLowPeers                      = "Node Low Peer Count"
+	AlertSubjectPegInResolveFailed            = "PegIn: resolve failed"
 )
 
 type AlertSender interface {

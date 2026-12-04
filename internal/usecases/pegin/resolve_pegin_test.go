@@ -3,12 +3,15 @@ package pegin_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/big"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/rsksmart/liquidity-provider-server/internal/entities"
+	"github.com/rsksmart/liquidity-provider-server/internal/entities/alerts"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/blockchain"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/rootstock"
 	"github.com/rsksmart/liquidity-provider-server/internal/usecases"
@@ -26,6 +29,9 @@ const (
 	resolveRegistrant            = "0x2A6F4b9eD52cb0D9C2eA1Fb3E6d8B61B43C0dB2e"
 	resolveRequiredConfirmations = uint64(100)
 	resolveBlockHeight           = int64(812345)
+	claimTxBlock                 = uint64(4000)
+	resolveAlertRecipient        = "operator@lps.test"
+	resolveRefundCode            = int64(-200)
 )
 
 var resolvePartialMerkleTree = []byte{0x0a, 0x0b, 0x0c, 0x0d}
@@ -73,6 +79,7 @@ func resolveReceipt() blockchain.TransactionReceipt {
 
 func resolvedEvent(eventPegInID string) blockchain.PegInResolvedEvent {
 	return blockchain.PegInResolvedEvent{
+		TxHash:        resolveTxHash,
 		PegInID:       eventPegInID,
 		Claimer:       claimClaimer,
 		Registrant:    resolveRegistrant,
@@ -81,6 +88,18 @@ func resolvedEvent(eventPegInID string) blockchain.PegInResolvedEvent {
 		RegistrantFee: resolveRegistrantFee(),
 		UserPayout:    entities.NewWei(0),
 	}
+}
+
+func resolvedSettlement(event blockchain.PegInResolvedEvent) blockchain.PegInSettlementEvents {
+	return blockchain.PegInSettlementEvents{Resolved: []blockchain.PegInResolvedEvent{event}}
+}
+
+func capExceededEvent() blockchain.BridgeCapExceededEvent {
+	return blockchain.BridgeCapExceededEvent{TxHash: resolveTxHash, PegInID: claimPegInID, ErrorCode: resolveRefundCode}
+}
+
+func refundFailure() error {
+	return fmt.Errorf("%w in transaction %s with code %d", pegin.PegInRefundedByBridgeError, resolveTxHash, resolveRefundCode)
 }
 
 func expectedResolvedClaim(updated rootstock.PegInClaim) rootstock.PegInClaim {
@@ -103,6 +122,8 @@ type resolvePegInFixtures struct {
 	pegIn       *mocks.PeginContractMock
 	bridge      *mocks.BridgeMock
 	btcRpc      *mocks.BtcRpcMock
+	rskRpc      *mocks.RootstockRpcServerMock
+	alertSender *mocks.AlertSenderMock
 	walletMutex *sync.Mutex
 	useCase     *pegin.ResolvePegInUseCase
 }
@@ -113,13 +134,17 @@ func newResolvePegInFixtures() *resolvePegInFixtures {
 		pegIn:       &mocks.PeginContractMock{},
 		bridge:      &mocks.BridgeMock{},
 		btcRpc:      &mocks.BtcRpcMock{},
+		rskRpc:      &mocks.RootstockRpcServerMock{},
+		alertSender: &mocks.AlertSenderMock{},
 		walletMutex: &sync.Mutex{},
 	}
 	f.useCase = pegin.NewResolvePegInUseCase(
 		f.claims,
 		blockchain.RskContracts{PegIn: f.pegIn, Bridge: f.bridge},
-		blockchain.Rpc{Btc: f.btcRpc},
+		blockchain.Rpc{Btc: f.btcRpc, Rsk: f.rskRpc},
 		f.walletMutex,
+		f.alertSender,
+		resolveAlertRecipient,
 	)
 	return f
 }
@@ -133,6 +158,8 @@ func (f *resolvePegInFixtures) assertExpectations(t *testing.T) {
 	f.pegIn.AssertExpectations(t)
 	f.bridge.AssertExpectations(t)
 	f.btcRpc.AssertExpectations(t)
+	f.rskRpc.AssertExpectations(t)
+	f.alertSender.AssertExpectations(t)
 }
 
 func (f *resolvePegInFixtures) expectDepositConfirmations(confirmations uint64) {
@@ -185,6 +212,34 @@ func (f *resolvePegInFixtures) expectEvent(event blockchain.PegInResolvedEvent, 
 	f.pegIn.EXPECT().PegInResolvedEvent(resolveReceipt()).Return(event, err).Once()
 }
 
+func (f *resolvePegInFixtures) expectClaimReceipt() {
+	f.rskRpc.EXPECT().GetTransactionReceipt(mock.Anything, claimTxHash).Return(blockchain.TransactionReceipt{
+		TransactionHash: claimTxHash,
+		BlockNumber:     claimTxBlock,
+		From:            strings.ToLower(claimClaimer),
+	}, nil).Once()
+}
+
+func (f *resolvePegInFixtures) expectRskHeight(height uint64) {
+	f.rskRpc.EXPECT().GetHeight(mock.Anything).Return(height, nil).Once()
+}
+
+func (f *resolvePegInFixtures) expectSettlementEvents(fromBlock, toBlock uint64, events blockchain.PegInSettlementEvents) {
+	f.pegIn.EXPECT().GetPegInSettlementEvents(mock.Anything, claimPegInID, fromBlock, toBlock).Return(events, nil).Once()
+}
+
+func (f *resolvePegInFixtures) expectSettlementSearch(events blockchain.PegInSettlementEvents) {
+	f.expectClaimReceipt()
+	f.expectRskHeight(claimTxBlock + 10)
+	f.expectSettlementEvents(claimTxBlock, claimTxBlock+10, events)
+}
+
+func (f *resolvePegInFixtures) expectFailureAlert(failure error, alertErr error) {
+	body := fmt.Sprintf(pegin.PegInResolveFailedAlertBodyTemplate, claimDepositTxID, claimRskAddress, claimValue().ToRbtc().Text('f', -1), claimTxHash, failure)
+	f.alertSender.On("SendAlert", mock.Anything, alerts.AlertSubjectPegInResolveFailed, body, []string{resolveAlertRecipient}).
+		Return(alertErr).Once()
+}
+
 func (f *resolvePegInFixtures) expectUpdate(err error) *rootstock.PegInClaim {
 	updated := &rootstock.PegInClaim{}
 	f.claims.EXPECT().Update(mock.Anything, mock.Anything).
@@ -199,21 +254,22 @@ func assertClaimUpdatedNow(t *testing.T, updated rootstock.PegInClaim) {
 	assert.WithinDuration(t, time.Now().UTC(), updated.UpdatedAt, time.Minute)
 }
 
-func TestResolvePegInUseCase_Run_ResolvesAClaimAtTheBridgeDepth(t *testing.T) {
+func TestResolvePegInUseCase_Run_ResolvesClaimAtBridgeDepth(t *testing.T) {
 	f := newResolvePegInFixtures()
 	f.expectPreparedResolve()
 	f.expectSend(resolveReceipt(), nil)
 	f.expectEvent(resolvedEvent(claimPegInID), nil)
 	updated := f.expectUpdate(nil)
-	defer test.AssertLogContains(t, pegin.LogPegInResolved(claimRskAddress, claimDepositTxID, resolveTxHash, claimPegInID))()
+	logged := test.AssertLogContains(t, pegin.LogPegInResolved(claimRskAddress, claimDepositTxID, resolveTxHash, claimPegInID))
 
 	require.NoError(t, f.run())
 	assert.Equal(t, expectedResolvedClaim(*updated), *updated)
 	assertClaimUpdatedNow(t, *updated)
+	assert.True(t, logged())
 	f.assertExpectations(t)
 }
 
-func TestResolvePegInUseCase_Run_RejectsAClaimThatIsNotClaimed(t *testing.T) {
+func TestResolvePegInUseCase_Run_RejectsClaimNotInClaimedState(t *testing.T) {
 	for _, state := range []rootstock.PegInClaimState{
 		rootstock.PegInClaimSubmitting,
 		rootstock.PegInClaimRaceLost,
@@ -233,52 +289,156 @@ func TestResolvePegInUseCase_Run_RejectsAClaimThatIsNotClaimed(t *testing.T) {
 	}
 }
 
-func TestResolvePegInUseCase_Run_WaitsForTheBridgeDepth(t *testing.T) {
+func TestResolvePegInUseCase_Run_WaitsForBridgeDepth(t *testing.T) {
 	log.SetLevel(log.DebugLevel)
 	f := newResolvePegInFixtures()
 	f.expectDepositConfirmations(resolveRequiredConfirmations - 1)
 	f.expectRequiredConfirmations()
-	defer test.AssertLogContains(t, pegin.LogPegInResolveWaitingForConfirmations(
+	logged := test.AssertLogContains(t, pegin.LogPegInResolveWaitingForConfirmations(
 		claimRskAddress, claimDepositTxID, resolveRequiredConfirmations-1, resolveRequiredConfirmations,
-	))()
+	))
 
 	require.NoError(t, f.run())
+	assert.True(t, logged())
 	f.assertExpectations(t)
 }
 
-func TestResolvePegInUseCase_Run_SkipsWhileTheDryRunSaysNotYet(t *testing.T) {
+func TestResolvePegInUseCase_Run_SkipsWhenDryRunReportsNotResolvableYet(t *testing.T) {
 	for _, dryRunErr := range []error{blockchain.WaitingForBridgeError, blockchain.ContractPausedError} {
 		t.Run(dryRunErr.Error(), func(t *testing.T) {
 			log.SetLevel(log.DebugLevel)
 			f := newResolvePegInFixtures()
 			f.expectResolveInputs()
 			f.expectDryRun(dryRunErr)
-			defer test.AssertLogContains(t, pegin.LogPegInResolveNotResolvable(claimRskAddress, claimDepositTxID, dryRunErr))()
+			logged := test.AssertLogContains(t, pegin.LogPegInResolveNotResolvable(claimRskAddress, claimDepositTxID, dryRunErr))
 
 			require.NoError(t, f.run())
+			assert.True(t, logged())
 			f.assertExpectations(t)
 		})
 	}
 }
 
-func TestResolvePegInUseCase_Run_RecordsAPegInAlreadyResolvedInTheDryRun(t *testing.T) {
+func TestResolvePegInUseCase_Run_StoresSettlementWhenDryRunReportsAlreadyProcessed(t *testing.T) {
 	f := newResolvePegInFixtures()
 	f.expectResolveInputs()
 	f.expectDryRun(blockchain.PegInAlreadyProcessedError)
+	f.expectSettlementSearch(resolvedSettlement(resolvedEvent(claimPegInID)))
 	updated := f.expectUpdate(nil)
-	defer test.AssertLogContains(t, pegin.LogPegInAlreadyResolved(claimRskAddress, claimDepositTxID))()
+	logged := test.AssertLogContains(t, pegin.LogPegInAlreadyResolved(claimRskAddress, claimDepositTxID))
+
+	require.NoError(t, f.run())
+	assert.Equal(t, expectedResolvedClaim(*updated), *updated)
+	assertClaimUpdatedNow(t, *updated)
+	assert.True(t, logged())
+	f.assertExpectations(t)
+}
+
+func TestResolvePegInUseCase_Run_SearchesSettlementPageByPage(t *testing.T) {
+	f := newResolvePegInFixtures()
+	f.expectResolveInputs()
+	f.expectDryRun(blockchain.PegInAlreadyProcessedError)
+	f.expectClaimReceipt()
+	f.expectRskHeight(claimTxBlock + 2500)
+	f.expectSettlementEvents(claimTxBlock, claimTxBlock+999, blockchain.PegInSettlementEvents{})
+	f.expectSettlementEvents(claimTxBlock+1000, claimTxBlock+1999, blockchain.PegInSettlementEvents{})
+	f.expectSettlementEvents(claimTxBlock+2000, claimTxBlock+2500, resolvedSettlement(resolvedEvent(claimPegInID)))
+	updated := f.expectUpdate(nil)
+
+	require.NoError(t, f.run())
+	assert.Equal(t, expectedResolvedClaim(*updated), *updated)
+	f.assertExpectations(t)
+}
+
+func TestResolvePegInUseCase_Run_MarksResolvedWithoutPayoutsWhenNoEventExists(t *testing.T) {
+	f := newResolvePegInFixtures()
+	f.expectResolveInputs()
+	f.expectDryRun(blockchain.PegInAlreadyProcessedError)
+	f.expectClaimReceipt()
+	f.expectRskHeight(claimTxBlock + 1000)
+	f.expectSettlementEvents(claimTxBlock, claimTxBlock+999, blockchain.PegInSettlementEvents{})
+	f.expectSettlementEvents(claimTxBlock+1000, claimTxBlock+1000, blockchain.PegInSettlementEvents{})
+	updated := f.expectUpdate(nil)
+	logged := test.AssertLogContains(t, pegin.LogPegInSettlementEventNotFound(claimDepositTxID, claimPegInID, claimTxBlock))
 
 	require.NoError(t, f.run())
 	assert.Equal(t, expectedClaimWithState(rootstock.PegInClaimResolved, *updated), *updated)
 	assertClaimUpdatedNow(t, *updated)
+	assert.True(t, logged())
 	f.assertExpectations(t)
 }
 
-func TestResolvePegInUseCase_Run_MarksABridgeRejectionInTheDryRunAsFailed(t *testing.T) {
+func TestResolvePegInUseCase_Run_MarksResolvedWithoutPayoutsWhenClaimerDiffers(t *testing.T) {
+	const otherClaimer = "0x5555555555555555555555555555555555555555"
+	f := newResolvePegInFixtures()
+	f.expectResolveInputs()
+	f.expectDryRun(blockchain.PegInAlreadyProcessedError)
+	event := resolvedEvent(claimPegInID)
+	event.Claimer = otherClaimer
+	f.expectSettlementSearch(resolvedSettlement(event))
+	updated := f.expectUpdate(nil)
+	logged := test.AssertLogContains(t, pegin.LogPegInSettlementClaimerMismatch(
+		claimDepositTxID, resolveTxHash, otherClaimer, strings.ToLower(claimClaimer),
+	))
+
+	require.NoError(t, f.run())
+	assert.Equal(t, expectedClaimWithState(rootstock.PegInClaimResolved, *updated), *updated)
+	assert.True(t, logged())
+	f.assertExpectations(t)
+}
+
+func TestResolvePegInUseCase_Run_KeepsClaimWhenSettlementSearchFails(t *testing.T) {
+	cases := []struct {
+		name   string
+		expect func(f *resolvePegInFixtures)
+	}{
+		{
+			name: "claim receipt read",
+			expect: func(f *resolvePegInFixtures) {
+				f.rskRpc.EXPECT().GetTransactionReceipt(mock.Anything, claimTxHash).Return(blockchain.TransactionReceipt{}, assert.AnError).Once()
+			},
+		},
+		{
+			name: "height read",
+			expect: func(f *resolvePegInFixtures) {
+				f.expectClaimReceipt()
+				f.rskRpc.EXPECT().GetHeight(mock.Anything).Return(uint64(0), assert.AnError).Once()
+			},
+		},
+		{
+			name: "event read",
+			expect: func(f *resolvePegInFixtures) {
+				f.expectClaimReceipt()
+				f.expectRskHeight(claimTxBlock + 1500)
+				f.expectSettlementEvents(claimTxBlock, claimTxBlock+999, blockchain.PegInSettlementEvents{})
+				f.pegIn.EXPECT().GetPegInSettlementEvents(mock.Anything, claimPegInID, claimTxBlock+1000, claimTxBlock+1500).
+					Return(blockchain.PegInSettlementEvents{}, assert.AnError).Once()
+			},
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			f := newResolvePegInFixtures()
+			f.expectResolveInputs()
+			f.expectDryRun(blockchain.PegInAlreadyProcessedError)
+			testCase.expect(f)
+
+			err := f.run()
+			require.ErrorIs(t, err, assert.AnError)
+			require.ErrorContains(t, err, string(usecases.ResolvePegInId))
+			require.ErrorContains(t, err, "settlement of deposit "+claimDepositTxID)
+			require.NotErrorIs(t, err, usecases.NonRecoverableError)
+			f.assertExpectations(t)
+		})
+	}
+}
+
+func TestResolvePegInUseCase_Run_MarksClaimFailedWhenDryRunReportsBridgeRejection(t *testing.T) {
 	f := newResolvePegInFixtures()
 	f.expectResolveInputs()
 	f.expectDryRun(blockchain.BridgeRejectedPegInError)
 	updated := f.expectUpdate(nil)
+	f.expectFailureAlert(blockchain.BridgeRejectedPegInError, nil)
 
 	err := f.run()
 	require.ErrorIs(t, err, blockchain.BridgeRejectedPegInError)
@@ -289,7 +449,60 @@ func TestResolvePegInUseCase_Run_MarksABridgeRejectionInTheDryRunAsFailed(t *tes
 	f.assertExpectations(t)
 }
 
-func TestResolvePegInUseCase_Run_ReturnsAnUnexpectedDryRunError(t *testing.T) {
+func TestResolvePegInUseCase_Run_MarksClaimFailedWhenSettlementSearchFindsBridgeRefund(t *testing.T) {
+	f := newResolvePegInFixtures()
+	f.expectResolveInputs()
+	f.expectDryRun(blockchain.PegInAlreadyProcessedError)
+	f.expectSettlementSearch(blockchain.PegInSettlementEvents{CapExceeded: []blockchain.BridgeCapExceededEvent{capExceededEvent()}})
+	updated := f.expectUpdate(nil)
+	f.expectFailureAlert(refundFailure(), nil)
+
+	err := f.run()
+	require.ErrorIs(t, err, pegin.PegInRefundedByBridgeError)
+	require.ErrorIs(t, err, usecases.NonRecoverableError)
+	require.ErrorContains(t, err, string(usecases.ResolvePegInId))
+	failed := expectedClaimWithState(rootstock.PegInClaimResolveFailed, *updated)
+	failed.ResolveTxHash = resolveTxHash
+	assert.Equal(t, failed, *updated)
+	assertClaimUpdatedNow(t, *updated)
+	f.assertExpectations(t)
+}
+
+func TestResolvePegInUseCase_Run_MarksClaimFailedWhenSendReportsBridgeRefund(t *testing.T) {
+	f := newResolvePegInFixtures()
+	f.expectPreparedResolve()
+	f.expectSend(resolveReceipt(), nil)
+	f.expectEvent(blockchain.PegInResolvedEvent{}, assert.AnError)
+	f.pegIn.EXPECT().BridgeCapExceededEvent(resolveReceipt()).Return(capExceededEvent(), nil).Once()
+	updated := f.expectUpdate(nil)
+	f.expectFailureAlert(refundFailure(), nil)
+
+	err := f.run()
+	require.ErrorIs(t, err, pegin.PegInRefundedByBridgeError)
+	require.ErrorIs(t, err, usecases.NonRecoverableError)
+	failed := expectedClaimWithState(rootstock.PegInClaimResolveFailed, *updated)
+	failed.ResolveTxHash = resolveTxHash
+	assert.Equal(t, failed, *updated)
+	f.assertExpectations(t)
+}
+
+func TestResolvePegInUseCase_Run_KeepsFailureWhenAlertCannotBeSent(t *testing.T) {
+	f := newResolvePegInFixtures()
+	f.expectResolveInputs()
+	f.expectDryRun(blockchain.BridgeRejectedPegInError)
+	updated := f.expectUpdate(nil)
+	f.expectFailureAlert(blockchain.BridgeRejectedPegInError, assert.AnError)
+	logged := test.AssertLogContains(t, pegin.LogPegInResolveFailedAlertNotSent(claimDepositTxID, assert.AnError))
+
+	err := f.run()
+	require.ErrorIs(t, err, blockchain.BridgeRejectedPegInError)
+	require.ErrorIs(t, err, usecases.NonRecoverableError)
+	assert.Equal(t, expectedClaimWithState(rootstock.PegInClaimResolveFailed, *updated), *updated)
+	assert.True(t, logged())
+	f.assertExpectations(t)
+}
+
+func TestResolvePegInUseCase_Run_ReturnsUnexpectedDryRunError(t *testing.T) {
 	f := newResolvePegInFixtures()
 	f.expectResolveInputs()
 	f.expectDryRun(assert.AnError)
@@ -300,23 +513,27 @@ func TestResolvePegInUseCase_Run_ReturnsAnUnexpectedDryRunError(t *testing.T) {
 	f.assertExpectations(t)
 }
 
-func TestResolvePegInUseCase_Run_RecordsAPegInResolvedMeanwhileAtMining(t *testing.T) {
+func TestResolvePegInUseCase_Run_StoresSettlementWhenSendReportsAlreadyProcessed(t *testing.T) {
 	f := newResolvePegInFixtures()
 	f.expectPreparedResolve()
 	f.expectSend(resolveReceipt(), errors.Join(blockchain.TxFailedError, blockchain.PegInAlreadyProcessedError))
+	f.expectSettlementSearch(resolvedSettlement(resolvedEvent(claimPegInID)))
 	updated := f.expectUpdate(nil)
-	defer test.AssertLogContains(t, pegin.LogPegInAlreadyResolved(claimRskAddress, claimDepositTxID))()
+	logged := test.AssertLogContains(t, pegin.LogPegInAlreadyResolved(claimRskAddress, claimDepositTxID))
 
 	require.NoError(t, f.run())
-	assert.Equal(t, expectedClaimWithState(rootstock.PegInClaimResolved, *updated), *updated)
+	assert.Equal(t, expectedResolvedClaim(*updated), *updated)
+	assert.True(t, logged())
 	f.assertExpectations(t)
 }
 
-func TestResolvePegInUseCase_Run_MarksABridgeRejectionAtMiningAsFailed(t *testing.T) {
+func TestResolvePegInUseCase_Run_MarksClaimFailedWhenSendReportsBridgeRejection(t *testing.T) {
 	f := newResolvePegInFixtures()
 	f.expectPreparedResolve()
-	f.expectSend(resolveReceipt(), errors.Join(blockchain.TxFailedError, blockchain.BridgeRejectedPegInError))
+	sendErr := errors.Join(blockchain.TxFailedError, blockchain.BridgeRejectedPegInError)
+	f.expectSend(resolveReceipt(), sendErr)
 	updated := f.expectUpdate(nil)
+	f.expectFailureAlert(sendErr, nil)
 
 	err := f.run()
 	require.ErrorIs(t, err, blockchain.TxFailedError)
@@ -326,7 +543,7 @@ func TestResolvePegInUseCase_Run_MarksABridgeRejectionAtMiningAsFailed(t *testin
 	f.assertExpectations(t)
 }
 
-func TestResolvePegInUseCase_Run_KeepsTheClaimWhenTheSendDoesNotSettleIt(t *testing.T) {
+func TestResolvePegInUseCase_Run_KeepsClaimWhenSendDoesNotSettleIt(t *testing.T) {
 	cases := []struct {
 		name    string
 		receipt blockchain.TransactionReceipt
@@ -334,8 +551,8 @@ func TestResolvePegInUseCase_Run_KeepsTheClaimWhenTheSendDoesNotSettleIt(t *test
 	}{
 		{name: "not broadcast", receipt: blockchain.TransactionReceipt{}, sendErr: assert.AnError},
 		{name: "unknown outcome", receipt: blockchain.TransactionReceipt{TransactionHash: resolveTxHash}, sendErr: assert.AnError},
-		{name: "bridge not ready at mining", receipt: resolveReceipt(), sendErr: errors.Join(blockchain.TxFailedError, blockchain.WaitingForBridgeError)},
-		{name: "paused at mining", receipt: resolveReceipt(), sendErr: errors.Join(blockchain.TxFailedError, blockchain.ContractPausedError)},
+		{name: "send reports bridge not ready", receipt: resolveReceipt(), sendErr: errors.Join(blockchain.TxFailedError, blockchain.WaitingForBridgeError)},
+		{name: "send reports contract paused", receipt: resolveReceipt(), sendErr: errors.Join(blockchain.TxFailedError, blockchain.ContractPausedError)},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -352,36 +569,39 @@ func TestResolvePegInUseCase_Run_KeepsTheClaimWhenTheSendDoesNotSettleIt(t *test
 	}
 }
 
-func TestResolvePegInUseCase_Run_StoresAResolvedClaimWithAnUnreadableEvent(t *testing.T) {
+func TestResolvePegInUseCase_Run_StoresResolvedClaimWithUnreadableEvent(t *testing.T) {
 	f := newResolvePegInFixtures()
 	f.expectPreparedResolve()
 	f.expectSend(resolveReceipt(), nil)
 	f.expectEvent(blockchain.PegInResolvedEvent{}, assert.AnError)
+	f.pegIn.EXPECT().BridgeCapExceededEvent(resolveReceipt()).Return(blockchain.BridgeCapExceededEvent{}, assert.AnError).Once()
 	updated := f.expectUpdate(nil)
-	defer test.AssertLogContains(t, pegin.LogPegInResolveEventUnreadable(claimDepositTxID, resolveTxHash, assert.AnError))()
+	logged := test.AssertLogContains(t, pegin.LogPegInResolveEventUnreadable(claimDepositTxID, resolveTxHash, assert.AnError))
 
 	require.NoError(t, f.run())
 	resolved := expectedClaimWithState(rootstock.PegInClaimResolved, *updated)
 	resolved.ResolveTxHash = resolveTxHash
 	assert.Equal(t, resolved, *updated)
+	assert.True(t, logged())
 	f.assertExpectations(t)
 }
 
-func TestResolvePegInUseCase_Run_KeepsTheLocalPegInIdWhenTheEventDiffers(t *testing.T) {
+func TestResolvePegInUseCase_Run_KeepsLocalPegInIdWhenEventDiffers(t *testing.T) {
 	f := newResolvePegInFixtures()
 	f.expectPreparedResolve()
 	const eventPegInID = "00000000000000000000000000000000000000000000000000000000000000bb"
 	f.expectSend(resolveReceipt(), nil)
 	f.expectEvent(resolvedEvent(eventPegInID), nil)
 	updated := f.expectUpdate(nil)
-	defer test.AssertLogContains(t, pegin.LogPegInResolveIdMismatch(claimDepositTxID, claimPegInID, eventPegInID))()
+	logged := test.AssertLogContains(t, pegin.LogPegInResolveIdMismatch(claimDepositTxID, claimPegInID, eventPegInID))
 
 	require.NoError(t, f.run())
 	assert.Equal(t, expectedResolvedClaim(*updated), *updated)
+	assert.True(t, logged())
 	f.assertExpectations(t)
 }
 
-func TestResolvePegInUseCase_Run_HoldsTheWalletMutexOnlyForTheSend(t *testing.T) {
+func TestResolvePegInUseCase_Run_HoldsWalletMutexOnlyForSend(t *testing.T) {
 	f := newResolvePegInFixtures()
 	f.expectResolveInputs()
 	f.pegIn.EXPECT().SimulateResolvePegIn(resolveParams()).RunAndReturn(func(blockchain.ResolvePegInParams) error {
@@ -411,7 +631,7 @@ func assertMutexFree(t *testing.T, mutex *sync.Mutex, message string) {
 	assert.True(t, acquired, message)
 }
 
-func TestResolvePegInUseCase_Run_StoresTheResultAfterTheCallerContextEnds(t *testing.T) {
+func TestResolvePegInUseCase_Run_StoresResultAfterCallerContextEnds(t *testing.T) {
 	f := newResolvePegInFixtures()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -433,7 +653,7 @@ func TestResolvePegInUseCase_Run_StoresTheResultAfterTheCallerContextEnds(t *tes
 	f.assertExpectations(t)
 }
 
-func TestResolvePegInUseCase_Run_ReturnsTheUpdateError(t *testing.T) {
+func TestResolvePegInUseCase_Run_ReturnsUpdateError(t *testing.T) {
 	cases := []struct {
 		name   string
 		expect func(f *resolvePegInFixtures)
@@ -451,6 +671,7 @@ func TestResolvePegInUseCase_Run_ReturnsTheUpdateError(t *testing.T) {
 			expect: func(f *resolvePegInFixtures) {
 				f.expectResolveInputs()
 				f.expectDryRun(blockchain.PegInAlreadyProcessedError)
+				f.expectSettlementSearch(resolvedSettlement(resolvedEvent(claimPegInID)))
 			},
 		},
 		{
@@ -476,7 +697,7 @@ func TestResolvePegInUseCase_Run_ReturnsTheUpdateError(t *testing.T) {
 	}
 }
 
-func TestResolvePegInUseCase_Run_ReturnsTheErrorOfEachStep(t *testing.T) {
+func TestResolvePegInUseCase_Run_ReturnsErrorOfEachStep(t *testing.T) {
 	steps := []struct {
 		name    string
 		succeed func(f *resolvePegInFixtures)
