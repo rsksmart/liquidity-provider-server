@@ -132,11 +132,12 @@ func TestRecheckResolvedPegInsUseCase_Run_ReopensAPegInThatIsUnresolvedOnChain(t
 			f.expectDryRunInputs()
 			f.expectDryRun(testCase.dryRunErr)
 			updated := f.expectUpdate(nil)
-			defer test.AssertLogContains(t, pegin.LogPegInResolveReopened(claimRskAddress, claimDepositTxID, resolveTxHash))()
+			logged := test.AssertLogContains(t, pegin.LogPegInResolveReopened(claimRskAddress, claimDepositTxID, resolveTxHash))
 
 			require.NoError(t, f.useCase.Run(context.Background()))
 			assert.Equal(t, reopenedPegIn(*updated), *updated)
 			assertClaimUpdatedNow(t, *updated)
+			assert.True(t, logged())
 		})
 	}
 }
@@ -147,9 +148,10 @@ func TestRecheckResolvedPegInsUseCase_Run_LeavesThePegInWhileTheContractIsPaused
 	f.expectRecentlyResolved(resolvedPegIn())
 	f.expectDryRunInputs()
 	f.expectDryRun(blockchain.ContractPausedError)
-	defer test.AssertLogContains(t, pegin.LogPegInResolveRecheckSkipped(claimRskAddress, claimDepositTxID, blockchain.ContractPausedError))()
+	logged := test.AssertLogContains(t, pegin.LogPegInResolveRecheckSkipped(claimRskAddress, claimDepositTxID, blockchain.ContractPausedError))
 
 	require.NoError(t, f.useCase.Run(context.Background()))
+	assert.True(t, logged())
 }
 
 func TestRecheckResolvedPegInsUseCase_Run_LogsAnUnexpectedDryRunError(t *testing.T) {
@@ -157,9 +159,10 @@ func TestRecheckResolvedPegInsUseCase_Run_LogsAnUnexpectedDryRunError(t *testing
 	f.expectRecentlyResolved(resolvedPegIn())
 	f.expectDryRunInputs()
 	f.expectDryRun(assert.AnError)
-	defer test.AssertLogContains(t, pegin.LogPegInResolveRecheckError(claimRskAddress, claimDepositTxID, assert.AnError))()
+	logged := test.AssertLogContains(t, pegin.LogPegInResolveRecheckError(claimRskAddress, claimDepositTxID, assert.AnError))
 
 	require.NoError(t, f.useCase.Run(context.Background()))
+	assert.True(t, logged())
 }
 
 func TestRecheckResolvedPegInsUseCase_Run_LogsTheUpdateError(t *testing.T) {
@@ -168,9 +171,10 @@ func TestRecheckResolvedPegInsUseCase_Run_LogsTheUpdateError(t *testing.T) {
 	f.expectDryRunInputs()
 	f.expectDryRun(nil)
 	f.expectUpdate(assert.AnError)
-	defer test.AssertLogContains(t, pegin.LogPegInResolveRecheckError(claimRskAddress, claimDepositTxID, assert.AnError))()
+	logged := test.AssertLogContains(t, pegin.LogPegInResolveRecheckError(claimRskAddress, claimDepositTxID, assert.AnError))
 
 	require.NoError(t, f.useCase.Run(context.Background()))
+	assert.True(t, logged())
 }
 
 func TestRecheckResolvedPegInsUseCase_Run_KeepsCheckingTheOtherPegInsWhenOneFails(t *testing.T) {
@@ -182,10 +186,11 @@ func TestRecheckResolvedPegInsUseCase_Run_KeepsCheckingTheOtherPegInsWhenOneFail
 	f.expectDryRunInputs()
 	f.expectDryRun(nil)
 	updated := f.expectUpdate(nil)
-	defer test.AssertLogContains(t, pegin.LogPegInResolveRecheckError(claimRskAddress, recheckOtherDepositTxID, assert.AnError))()
+	logged := test.AssertLogContains(t, pegin.LogPegInResolveRecheckError(claimRskAddress, recheckOtherDepositTxID, assert.AnError))
 
 	require.NoError(t, f.useCase.Run(context.Background()))
 	assert.Equal(t, reopenedPegIn(*updated), *updated)
+	assert.True(t, logged())
 }
 
 func TestRecheckResolvedPegInsUseCase_Run_ReturnsTheListingError(t *testing.T) {
