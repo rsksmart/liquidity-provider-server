@@ -102,3 +102,15 @@ func LogPegInSettlementClaimerMismatch(depositTxID, resolveTxHash, eventClaimer,
 func LogPegInResolveFailedAlertNotSent(depositTxID string, err error) string {
 	return fmt.Sprintf("PegIn deposit %s failed to resolve, but its alert can't be sent: %v", depositTxID, err)
 }
+
+func LogPegInResolveRecheckError(rskAddress, depositTxID string, err error) string {
+	return fmt.Sprintf("PegIn deposit %s for %s is recorded as resolved but couldn't be checked against the chain: %v", depositTxID, rskAddress, err)
+}
+
+func LogPegInResolveRecheckSkipped(rskAddress, depositTxID string, reason error) string {
+	return fmt.Sprintf("PegIn deposit %s for %s is recorded as resolved and can't be checked against the chain now: %v", depositTxID, rskAddress, reason)
+}
+
+func LogPegInResolveReopened(rskAddress, depositTxID, txHash string) string {
+	return fmt.Sprintf("PegIn deposit %s for %s was recorded as resolved but is unresolved on chain, likely after a reorg; it is resolving again; last resolve transaction: %s", depositTxID, rskAddress, txHash)
+}
