@@ -23,6 +23,7 @@ const (
 	pegInRequestedDataSize      = 96
 	resolvePegInGasLimit        = 2500000
 	pegInResolvedDataSize       = 128
+	bridgeCapExceededDataSize   = 0
 )
 
 type pegInFunction struct {
@@ -310,11 +311,8 @@ func (peginContract *peginContractImpl) pegInEventLog(
 	if !found {
 		return nil, fmt.Errorf("%s event not found in transaction %s", eventName, receipt.TransactionHash)
 	}
-	if len(eventLog.Data) != dataSize {
-		return nil, fmt.Errorf(
-			"%s event in transaction %s has %d data bytes, expected %d",
-			eventName, receipt.TransactionHash, len(eventLog.Data), dataSize,
-		)
+	if err := checkPegInEventDataSize(eventName, receipt.TransactionHash, eventLog.Data, dataSize); err != nil {
+		return nil, err
 	}
 	topics := make([]common.Hash, len(eventLog.Topics))
 	for i, topic := range eventLog.Topics {
@@ -325,6 +323,13 @@ func (peginContract *peginContractImpl) pegInEventLog(
 		Topics:  topics,
 		Data:    eventLog.Data,
 	}, nil
+}
+
+func checkPegInEventDataSize(eventName, txHash string, data []byte, dataSize int) error {
+	if len(data) == dataSize {
+		return nil
+	}
+	return fmt.Errorf("%s event in transaction %s has %d data bytes, expected %d", eventName, txHash, len(data), dataSize)
 }
 
 func (peginContract *peginContractImpl) packRequestPegIn(params blockchain.RequestPegInParams) ([]byte, error) {
@@ -407,11 +412,93 @@ func (peginContract *peginContractImpl) PegInResolvedEvent(receipt blockchain.Tr
 	if err != nil {
 		return blockchain.PegInResolvedEvent{}, err
 	}
+	return peginContract.unpackPegInResolved(eventLog, receipt.TransactionHash)
+}
+
+func (peginContract *peginContractImpl) BridgeCapExceededEvent(receipt blockchain.TransactionReceipt) (blockchain.BridgeCapExceededEvent, error) {
+	eventLog, err := peginContract.pegInEventLog(receipt, commitFirst.PeginCommitFirstContractBridgeCapExceededEventName, bridgeCapExceededDataSize)
+	if err != nil {
+		return blockchain.BridgeCapExceededEvent{}, err
+	}
+	return peginContract.unpackBridgeCapExceeded(eventLog, receipt.TransactionHash)
+}
+
+func (peginContract *peginContractImpl) GetPegInSettlementEvents(
+	ctx context.Context,
+	pegInID string,
+	fromBlock, toBlock uint64,
+) (blockchain.PegInSettlementEvents, error) {
+	resolvedId := peginContract.abis.PegInCommitFirst.Events[commitFirst.PeginCommitFirstContractPegInResolvedEventName].ID
+	capExceededId := peginContract.abis.PegInCommitFirst.Events[commitFirst.PeginCommitFirstContractBridgeCapExceededEventName].ID
+	logs, err := peginContract.client.FilterLogs(ctx, ethereum.FilterQuery{
+		FromBlock: new(big.Int).SetUint64(fromBlock),
+		ToBlock:   new(big.Int).SetUint64(toBlock),
+		Addresses: []common.Address{common.HexToAddress(peginContract.address)},
+		Topics:    [][]common.Hash{{resolvedId, capExceededId}, {common.HexToHash(pegInID)}},
+	})
+	if err != nil {
+		return blockchain.PegInSettlementEvents{}, fmt.Errorf("settlement events of pegin %s: %w", pegInID, err)
+	}
+	var events blockchain.PegInSettlementEvents
+	for i := range logs {
+		if len(logs[i].Topics) > 0 && logs[i].Topics[0] == capExceededId {
+			var event blockchain.BridgeCapExceededEvent
+			if event, err = peginContract.parseBridgeCapExceededLog(&logs[i]); err != nil {
+				return blockchain.PegInSettlementEvents{}, err
+			}
+			events.CapExceeded = append(events.CapExceeded, event)
+		} else {
+			var event blockchain.PegInResolvedEvent
+			if event, err = peginContract.parsePegInResolvedLog(&logs[i]); err != nil {
+				return blockchain.PegInSettlementEvents{}, err
+			}
+			events.Resolved = append(events.Resolved, event)
+		}
+	}
+	return events, nil
+}
+
+func (peginContract *peginContractImpl) parsePegInResolvedLog(eventLog *geth.Log) (blockchain.PegInResolvedEvent, error) {
+	txHash := eventLog.TxHash.String()
+	const eventName = commitFirst.PeginCommitFirstContractPegInResolvedEventName
+	if err := checkPegInEventDataSize(eventName, txHash, eventLog.Data, pegInResolvedDataSize); err != nil {
+		return blockchain.PegInResolvedEvent{}, err
+	}
+	return peginContract.unpackPegInResolved(eventLog, txHash)
+}
+
+func (peginContract *peginContractImpl) parseBridgeCapExceededLog(eventLog *geth.Log) (blockchain.BridgeCapExceededEvent, error) {
+	txHash := eventLog.TxHash.String()
+	const eventName = commitFirst.PeginCommitFirstContractBridgeCapExceededEventName
+	if err := checkPegInEventDataSize(eventName, txHash, eventLog.Data, bridgeCapExceededDataSize); err != nil {
+		return blockchain.BridgeCapExceededEvent{}, err
+	}
+	return peginContract.unpackBridgeCapExceeded(eventLog, txHash)
+}
+
+func (peginContract *peginContractImpl) unpackBridgeCapExceeded(eventLog *geth.Log, txHash string) (blockchain.BridgeCapExceededEvent, error) {
+	event, err := peginContract.commitFirst.UnpackBridgeCapExceededEvent(eventLog)
+	if err != nil {
+		return blockchain.BridgeCapExceededEvent{}, fmt.Errorf(
+			"%s event in transaction %s: %w", commitFirst.PeginCommitFirstContractBridgeCapExceededEventName, txHash, err,
+		)
+	}
+	return blockchain.BridgeCapExceededEvent{
+		TxHash:    txHash,
+		PegInID:   hex.EncodeToString(event.PegInId[:]),
+		ErrorCode: event.ErrorCode.Int64(),
+	}, nil
+}
+
+func (peginContract *peginContractImpl) unpackPegInResolved(eventLog *geth.Log, txHash string) (blockchain.PegInResolvedEvent, error) {
 	event, err := peginContract.commitFirst.UnpackPegInResolvedEvent(eventLog)
 	if err != nil {
-		return blockchain.PegInResolvedEvent{}, fmt.Errorf("%s event in transaction %s: %w", eventName, receipt.TransactionHash, err)
+		return blockchain.PegInResolvedEvent{}, fmt.Errorf(
+			"%s event in transaction %s: %w", commitFirst.PeginCommitFirstContractPegInResolvedEventName, txHash, err,
+		)
 	}
 	return blockchain.PegInResolvedEvent{
+		TxHash:        txHash,
 		PegInID:       hex.EncodeToString(event.PegInId[:]),
 		Claimer:       event.Claimer.String(),
 		Registrant:    event.Registrant.String(),

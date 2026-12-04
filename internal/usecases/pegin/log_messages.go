@@ -82,3 +82,15 @@ func LogPegInResolveEventUnreadable(depositTxID, txHash string, err error) strin
 func LogPegInResolveIdMismatch(depositTxID, storedPegInID, eventPegInID string) string {
 	return fmt.Sprintf("PegIn claim of deposit %s stored pegInId %s but the PegInResolved event has %s", depositTxID, storedPegInID, eventPegInID)
 }
+
+func LogPegInSettlementEventNotFound(depositTxID, pegInID string, fromBlock uint64) string {
+	return fmt.Sprintf("PegIn deposit %s was already resolved on chain, but no settlement event for pegInId %s exists since block %d, so the payouts are unknown", depositTxID, pegInID, fromBlock)
+}
+
+func LogPegInSettlementClaimerMismatch(depositTxID, resolveTxHash, eventClaimer, claimSender string) string {
+	return fmt.Sprintf("PegIn deposit %s was resolved in transaction %s for claimer %s, not for %s who sent the claim, so the payouts are not stored", depositTxID, resolveTxHash, eventClaimer, claimSender)
+}
+
+func LogPegInResolveFailedAlertNotSent(depositTxID string, err error) string {
+	return fmt.Sprintf("PegIn deposit %s failed to resolve, but its alert can't be sent: %v", depositTxID, err)
+}

@@ -111,7 +111,7 @@ func TestPegInClaimRepository_UpdateReplacesTheStoredClaim(t *testing.T) {
 	assert.Equal(t, &claimed, result)
 }
 
-func TestPegInClaimRepository_UpdateStoresTheResolveResult(t *testing.T) {
+func TestPegInClaimRepository_UpdateStoresResolveResult(t *testing.T) {
 	ctx := context.Background()
 	repository := mongoAdapter.NewPegInClaimMongoRepository(conn)
 

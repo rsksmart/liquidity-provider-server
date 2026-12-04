@@ -69,6 +69,7 @@ type ResolvePegInParams struct {
 }
 
 type PegInResolvedEvent struct {
+	TxHash        string
 	PegInID       string
 	Claimer       string
 	Registrant    string
@@ -76,6 +77,17 @@ type PegInResolvedEvent struct {
 	ClaimerPayout *entities.Wei
 	RegistrantFee *entities.Wei
 	UserPayout    *entities.Wei
+}
+
+type BridgeCapExceededEvent struct {
+	TxHash    string
+	PegInID   string
+	ErrorCode int64
+}
+
+type PegInSettlementEvents struct {
+	Resolved    []PegInResolvedEvent
+	CapExceeded []BridgeCapExceededEvent
 }
 
 type ProviderRegistrationParams struct {
@@ -141,6 +153,8 @@ type PeginContract interface {
 	SimulateResolvePegIn(params ResolvePegInParams) error
 	ResolvePegIn(params ResolvePegInParams) (TransactionReceipt, error)
 	PegInResolvedEvent(receipt TransactionReceipt) (PegInResolvedEvent, error)
+	BridgeCapExceededEvent(receipt TransactionReceipt) (BridgeCapExceededEvent, error)
+	GetPegInSettlementEvents(ctx context.Context, pegInID string, fromBlock, toBlock uint64) (PegInSettlementEvents, error)
 }
 
 type PegoutContract interface {

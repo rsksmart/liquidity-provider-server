@@ -3,6 +3,8 @@
 package mocks
 
 import (
+	context "context"
+
 	entities "github.com/rsksmart/liquidity-provider-server/internal/entities"
 	blockchain "github.com/rsksmart/liquidity-provider-server/internal/entities/blockchain"
 	mock "github.com/stretchr/testify/mock"
@@ -19,6 +21,62 @@ type PeginContractMock_Expecter struct {
 
 func (_m *PeginContractMock) EXPECT() *PeginContractMock_Expecter {
 	return &PeginContractMock_Expecter{mock: &_m.Mock}
+}
+
+// BridgeCapExceededEvent provides a mock function with given fields: receipt
+func (_m *PeginContractMock) BridgeCapExceededEvent(receipt blockchain.TransactionReceipt) (blockchain.BridgeCapExceededEvent, error) {
+	ret := _m.Called(receipt)
+
+	if len(ret) == 0 {
+		panic("no return value specified for BridgeCapExceededEvent")
+	}
+
+	var r0 blockchain.BridgeCapExceededEvent
+	var r1 error
+	if rf, ok := ret.Get(0).(func(blockchain.TransactionReceipt) (blockchain.BridgeCapExceededEvent, error)); ok {
+		return rf(receipt)
+	}
+	if rf, ok := ret.Get(0).(func(blockchain.TransactionReceipt) blockchain.BridgeCapExceededEvent); ok {
+		r0 = rf(receipt)
+	} else {
+		r0 = ret.Get(0).(blockchain.BridgeCapExceededEvent)
+	}
+
+	if rf, ok := ret.Get(1).(func(blockchain.TransactionReceipt) error); ok {
+		r1 = rf(receipt)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// PeginContractMock_BridgeCapExceededEvent_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'BridgeCapExceededEvent'
+type PeginContractMock_BridgeCapExceededEvent_Call struct {
+	*mock.Call
+}
+
+// BridgeCapExceededEvent is a helper method to define mock.On call
+//   - receipt blockchain.TransactionReceipt
+func (_e *PeginContractMock_Expecter) BridgeCapExceededEvent(receipt interface{}) *PeginContractMock_BridgeCapExceededEvent_Call {
+	return &PeginContractMock_BridgeCapExceededEvent_Call{Call: _e.mock.On("BridgeCapExceededEvent", receipt)}
+}
+
+func (_c *PeginContractMock_BridgeCapExceededEvent_Call) Run(run func(receipt blockchain.TransactionReceipt)) *PeginContractMock_BridgeCapExceededEvent_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(blockchain.TransactionReceipt))
+	})
+	return _c
+}
+
+func (_c *PeginContractMock_BridgeCapExceededEvent_Call) Return(_a0 blockchain.BridgeCapExceededEvent, _a1 error) *PeginContractMock_BridgeCapExceededEvent_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *PeginContractMock_BridgeCapExceededEvent_Call) RunAndReturn(run func(blockchain.TransactionReceipt) (blockchain.BridgeCapExceededEvent, error)) *PeginContractMock_BridgeCapExceededEvent_Call {
+	_c.Call.Return(run)
+	return _c
 }
 
 // EstimateRequestPegInGas provides a mock function with given fields: txConfig, params
@@ -177,6 +235,65 @@ func (_c *PeginContractMock_GetBalance_Call) Return(_a0 *entities.Wei, _a1 error
 }
 
 func (_c *PeginContractMock_GetBalance_Call) RunAndReturn(run func(string) (*entities.Wei, error)) *PeginContractMock_GetBalance_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetPegInSettlementEvents provides a mock function with given fields: ctx, pegInID, fromBlock, toBlock
+func (_m *PeginContractMock) GetPegInSettlementEvents(ctx context.Context, pegInID string, fromBlock uint64, toBlock uint64) (blockchain.PegInSettlementEvents, error) {
+	ret := _m.Called(ctx, pegInID, fromBlock, toBlock)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetPegInSettlementEvents")
+	}
+
+	var r0 blockchain.PegInSettlementEvents
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, uint64, uint64) (blockchain.PegInSettlementEvents, error)); ok {
+		return rf(ctx, pegInID, fromBlock, toBlock)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, uint64, uint64) blockchain.PegInSettlementEvents); ok {
+		r0 = rf(ctx, pegInID, fromBlock, toBlock)
+	} else {
+		r0 = ret.Get(0).(blockchain.PegInSettlementEvents)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, uint64, uint64) error); ok {
+		r1 = rf(ctx, pegInID, fromBlock, toBlock)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// PeginContractMock_GetPegInSettlementEvents_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetPegInSettlementEvents'
+type PeginContractMock_GetPegInSettlementEvents_Call struct {
+	*mock.Call
+}
+
+// GetPegInSettlementEvents is a helper method to define mock.On call
+//   - ctx context.Context
+//   - pegInID string
+//   - fromBlock uint64
+//   - toBlock uint64
+func (_e *PeginContractMock_Expecter) GetPegInSettlementEvents(ctx interface{}, pegInID interface{}, fromBlock interface{}, toBlock interface{}) *PeginContractMock_GetPegInSettlementEvents_Call {
+	return &PeginContractMock_GetPegInSettlementEvents_Call{Call: _e.mock.On("GetPegInSettlementEvents", ctx, pegInID, fromBlock, toBlock)}
+}
+
+func (_c *PeginContractMock_GetPegInSettlementEvents_Call) Run(run func(ctx context.Context, pegInID string, fromBlock uint64, toBlock uint64)) *PeginContractMock_GetPegInSettlementEvents_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(uint64), args[3].(uint64))
+	})
+	return _c
+}
+
+func (_c *PeginContractMock_GetPegInSettlementEvents_Call) Return(_a0 blockchain.PegInSettlementEvents, _a1 error) *PeginContractMock_GetPegInSettlementEvents_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *PeginContractMock_GetPegInSettlementEvents_Call) RunAndReturn(run func(context.Context, string, uint64, uint64) (blockchain.PegInSettlementEvents, error)) *PeginContractMock_GetPegInSettlementEvents_Call {
 	_c.Call.Return(run)
 	return _c
 }
