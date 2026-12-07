@@ -106,7 +106,7 @@ func TestPeginContractImpl_Withdraw_ErrorHandling(t *testing.T) {
 	})
 }
 
-func TestPeginContractImpl_Withdraw_SendsOnceWhenTheTransactionIsNotMinedInTime(t *testing.T) {
+func TestPeginContractImpl_Withdraw_SendsOnceWhenTransactionIsNotMinedInTime(t *testing.T) {
 	contractMock := rootstocktest.NewBoundContractMock()
 	signerMock := &mocks.TransactionSignerMock{}
 	mockClient := &mocks.RpcClientBindingMock{}

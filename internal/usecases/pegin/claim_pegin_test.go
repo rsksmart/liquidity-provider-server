@@ -687,7 +687,7 @@ func TestClaimPegInUseCase_Run_ReturnsAnUnexpectedDryRunError(t *testing.T) {
 	f.assertExpectations(t)
 }
 
-func TestClaimPegInUseCase_Run_SkipsWhenTheWalletAndTheContractBalanceCantCoverTheClaim(t *testing.T) {
+func TestClaimPegInUseCase_Run_SkipsWhenWalletAndContractBalanceCantCoverClaim(t *testing.T) {
 	f := newClaimPegInFixtures()
 	walletBalance := entities.NewWei(1000)
 	contractBalance := new(entities.Wei).Sub(claimRequiredBalance(), entities.NewWei(1001))
@@ -703,7 +703,7 @@ func TestClaimPegInUseCase_Run_SkipsWhenTheWalletAndTheContractBalanceCantCoverT
 	f.assertExpectations(t)
 }
 
-func TestClaimPegInUseCase_Run_WithdrawsTheWholeContractBalanceWhenTheWalletCantCoverTheClaim(t *testing.T) {
+func TestClaimPegInUseCase_Run_WithdrawsWholeContractBalanceWhenWalletCantCoverClaim(t *testing.T) {
 	f := newClaimPegInFixtures()
 	walletBalance := entities.NewWei(1000)
 	contractBalance := claimRequiredBalance()
@@ -726,7 +726,7 @@ func TestClaimPegInUseCase_Run_WithdrawsTheWholeContractBalanceWhenTheWalletCant
 	f.assertExpectations(t)
 }
 
-func TestClaimPegInUseCase_Run_WithdrawsUnderTheLiquidityAndWalletMutexes(t *testing.T) {
+func TestClaimPegInUseCase_Run_WithdrawsUnderLiquidityAndWalletMutexes(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectShortWallet(entities.NewWei(0), claimRequiredBalance())
 	f.pegIn.EXPECT().Withdraw(claimRequiredBalance()).RunAndReturn(func(*entities.Wei) error {
@@ -744,7 +744,7 @@ func TestClaimPegInUseCase_Run_WithdrawsUnderTheLiquidityAndWalletMutexes(t *tes
 	f.assertExpectations(t)
 }
 
-func TestClaimPegInUseCase_Run_SkipsWhenTheWalletIsStillShortAfterTheWithdraw(t *testing.T) {
+func TestClaimPegInUseCase_Run_SkipsWhenWalletIsStillShortAfterWithdraw(t *testing.T) {
 	f := newClaimPegInFixtures()
 	walletBalance := entities.NewWei(1000)
 	contractBalance := new(entities.Wei).Sub(claimRequiredBalance(), walletBalance)
@@ -761,7 +761,7 @@ func TestClaimPegInUseCase_Run_SkipsWhenTheWalletIsStillShortAfterTheWithdraw(t 
 	f.assertExpectations(t)
 }
 
-func TestClaimPegInUseCase_Run_ReturnsTheContractBalanceReadError(t *testing.T) {
+func TestClaimPegInUseCase_Run_ReturnsContractBalanceReadError(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectPreparedClaim()
 	f.expectDryRun(claimValue(), nil)
@@ -777,7 +777,7 @@ func TestClaimPegInUseCase_Run_ReturnsTheContractBalanceReadError(t *testing.T) 
 	f.assertExpectations(t)
 }
 
-func TestClaimPegInUseCase_Run_ReturnsTheWithdrawError(t *testing.T) {
+func TestClaimPegInUseCase_Run_ReturnsWithdrawError(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectShortWallet(entities.NewWei(1000), claimRequiredBalance())
 	f.pegIn.EXPECT().Withdraw(claimRequiredBalance()).Return(assert.AnError).Once()
@@ -790,7 +790,7 @@ func TestClaimPegInUseCase_Run_ReturnsTheWithdrawError(t *testing.T) {
 	f.assertExpectations(t)
 }
 
-func TestClaimPegInUseCase_Run_ReturnsTheWalletBalanceReadErrorAfterTheWithdraw(t *testing.T) {
+func TestClaimPegInUseCase_Run_ReturnsWalletBalanceReadErrorAfterWithdraw(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectShortWallet(entities.NewWei(1000), claimRequiredBalance())
 	f.pegIn.EXPECT().Withdraw(claimRequiredBalance()).Return(nil).Once()
