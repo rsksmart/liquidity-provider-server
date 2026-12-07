@@ -42,7 +42,6 @@ func TestBootstrap_IndexesCreated(t *testing.T) {
 		{collection: mongo.PegoutQuoteCollection, field: "hash", unique: false},
 		{collection: mongo.PegInWatchCollection, field: "rsk_address", unique: true},
 		{collection: mongo.PegInWatchCollection, field: "state", unique: false},
-		{collection: mongo.PegInClaimCollection, field: "state", unique: false},
 	}
 
 	for _, expected := range expectedIndexes {

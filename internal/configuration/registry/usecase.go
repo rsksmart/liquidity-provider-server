@@ -87,6 +87,7 @@ type UseCaseRegistry struct {
 	claimPegInUseCase                    *pegin.ClaimPegInUseCase
 	getWatchedPegInClaimsUseCase         *watcher.GetWatchedPegInClaimsUseCase
 	resolvePegInUseCase                  *pegin.ResolvePegInUseCase
+	recheckResolvedPegInsUseCase         *pegin.RecheckResolvedPegInsUseCase
 }
 
 // NewUseCaseRegistry
@@ -159,6 +160,12 @@ func NewUseCaseRegistry(
 			mutexes.RskWalletMutex(),
 			messaging.AlertSender,
 			env.Provider.AlertRecipientEmail,
+			timeouts.MiningWait.Seconds(),
+		),
+		recheckResolvedPegInsUseCase: pegin.NewRecheckResolvedPegInsUseCase(
+			databaseRegistry.PegInClaimRepository,
+			rskRegistry.Contracts,
+			messaging.Rpc,
 			timeouts.MiningWait.Seconds(),
 		),
 		cleanExpiredQuotesUseCase: watcher.NewCleanExpiredQuotesUseCase(
