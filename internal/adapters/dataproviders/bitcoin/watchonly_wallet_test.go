@@ -459,7 +459,7 @@ func TestWatchOnlyWallet_ImportAddress(t *testing.T) {
 	})
 }
 
-func TestWatchOnlyWallet_ImportAddress_ReadsTheAddressInfoFirst(t *testing.T) {
+func TestWatchOnlyWallet_ImportAddress_ReadsAddressInfoFirst(t *testing.T) {
 	t.Run("skips the import when the wallet already watches the address", func(t *testing.T) {
 		client := mocks.NewClientAdapterMock(t)
 		stubWatchOnlyWalletInfo(client)
