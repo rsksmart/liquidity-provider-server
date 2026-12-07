@@ -213,6 +213,23 @@ func (f *resolvePegInFixtures) expectEvent(event blockchain.PegInResolvedEvent, 
 	f.pegIn.EXPECT().PegInResolvedEvent(resolveReceipt()).Return(event, err).Once()
 }
 
+func storedResolveReceipt() blockchain.TransactionReceipt {
+	return blockchain.TransactionReceipt{TransactionHash: previousResolveTxHash, BlockNumber: 455}
+}
+
+func (f *resolvePegInFixtures) expectStoredResolveReceipt(receipt blockchain.TransactionReceipt, err error) {
+	f.rskRpc.EXPECT().FindTransactionReceipt(mock.Anything, previousResolveTxHash).Return(receipt, err).Once()
+}
+
+func (f *resolvePegInFixtures) expectStoredResolvePending(pending bool, err error) {
+	f.rskRpc.EXPECT().IsTransactionPending(mock.Anything, previousResolveTxHash).Return(pending, err).Once()
+}
+
+func (f *resolvePegInFixtures) expectStoredResolveGone() {
+	f.expectStoredResolveReceipt(blockchain.TransactionReceipt{}, blockchain.ReceiptNotFoundError)
+	f.expectStoredResolvePending(false, nil)
+}
+
 func (f *resolvePegInFixtures) expectClaimReceipt() {
 	f.rskRpc.EXPECT().GetTransactionReceipt(mock.Anything, claimTxHash).Return(blockchain.TransactionReceipt{
 		TransactionHash: claimTxHash,
@@ -524,20 +541,22 @@ func TestResolvePegInUseCase_Run_KeepsClaimResolvingWithNewestHashWhenSendDoesNo
 	cases := []struct {
 		name       string
 		claim      rootstock.PegInClaim
+		before     func(*resolvePegInFixtures)
 		receipt    blockchain.TransactionReceipt
 		sendErr    error
 		storedHash string
 	}{
-		{name: "claimed, not broadcast", claim: claimedPegIn(), receipt: blockchain.TransactionReceipt{}, sendErr: assert.AnError, storedHash: ""},
-		{name: "claimed, unknown outcome", claim: claimedPegIn(), receipt: blockchain.TransactionReceipt{TransactionHash: resolveTxHash}, sendErr: assert.AnError, storedHash: resolveTxHash},
-		{name: "claimed, send reports bridge not ready", claim: claimedPegIn(), receipt: resolveReceipt(), sendErr: errors.Join(blockchain.TxFailedError, blockchain.WaitingForBridgeError), storedHash: resolveTxHash},
-		{name: "claimed, send reports contract paused", claim: claimedPegIn(), receipt: resolveReceipt(), sendErr: errors.Join(blockchain.TxFailedError, blockchain.ContractPausedError), storedHash: resolveTxHash},
-		{name: "resolving, not broadcast", claim: resolvingPegIn(resolveMiningWait + time.Minute), receipt: blockchain.TransactionReceipt{}, sendErr: assert.AnError, storedHash: previousResolveTxHash},
-		{name: "resolving, unknown outcome", claim: resolvingPegIn(resolveMiningWait + time.Minute), receipt: blockchain.TransactionReceipt{TransactionHash: resolveTxHash}, sendErr: assert.AnError, storedHash: resolveTxHash},
+		{name: "claimed, not broadcast", claim: claimedPegIn(), before: func(*resolvePegInFixtures) {}, receipt: blockchain.TransactionReceipt{}, sendErr: assert.AnError, storedHash: ""},
+		{name: "claimed, unknown outcome", claim: claimedPegIn(), before: func(*resolvePegInFixtures) {}, receipt: blockchain.TransactionReceipt{TransactionHash: resolveTxHash}, sendErr: assert.AnError, storedHash: resolveTxHash},
+		{name: "claimed, send reports bridge not ready", claim: claimedPegIn(), before: func(*resolvePegInFixtures) {}, receipt: resolveReceipt(), sendErr: errors.Join(blockchain.TxFailedError, blockchain.WaitingForBridgeError), storedHash: resolveTxHash},
+		{name: "claimed, send reports contract paused", claim: claimedPegIn(), before: func(*resolvePegInFixtures) {}, receipt: resolveReceipt(), sendErr: errors.Join(blockchain.TxFailedError, blockchain.ContractPausedError), storedHash: resolveTxHash},
+		{name: "resolving, not broadcast", claim: resolvingPegIn(resolveMiningWait + time.Minute), before: (*resolvePegInFixtures).expectStoredResolveGone, receipt: blockchain.TransactionReceipt{}, sendErr: assert.AnError, storedHash: previousResolveTxHash},
+		{name: "resolving, unknown outcome", claim: resolvingPegIn(resolveMiningWait + time.Minute), before: (*resolvePegInFixtures).expectStoredResolveGone, receipt: blockchain.TransactionReceipt{TransactionHash: resolveTxHash}, sendErr: assert.AnError, storedHash: resolveTxHash},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			f := newResolvePegInFixtures()
+			testCase.before(f)
 			f.expectPreparedResolve()
 			f.expectUpdate(nil)
 			f.expectSend(testCase.receipt, testCase.sendErr)
@@ -568,6 +587,7 @@ func TestResolvePegInUseCase_Run_SkipsResolvingClaimInsideMiningWait(t *testing.
 
 func TestResolvePegInUseCase_Run_StoresSettlementWhenResolvingClaimWasSettledMeanwhile(t *testing.T) {
 	f := newResolvePegInFixtures()
+	f.expectStoredResolveGone()
 	f.expectResolveInputs()
 	f.expectDryRun(blockchain.PegInAlreadyProcessedError)
 	f.expectSettlementSearch(resolvedEvents(resolvedEvent(claimPegInID)))
@@ -586,6 +606,7 @@ func TestResolvePegInUseCase_Run_SkipsResolvingClaimWhenDryRunReportsNotResolvab
 		t.Run(dryRunErr.Error(), func(t *testing.T) {
 			log.SetLevel(log.DebugLevel)
 			f := newResolvePegInFixtures()
+			f.expectStoredResolveGone()
 			f.expectResolveInputs()
 			f.expectDryRun(dryRunErr)
 			logged := test.AssertLogContains(t, pegin.LogPegInResolveNotResolvable(claimRskAddress, claimDepositTxID, dryRunErr))
@@ -599,6 +620,7 @@ func TestResolvePegInUseCase_Run_SkipsResolvingClaimWhenDryRunReportsNotResolvab
 
 func TestResolvePegInUseCase_Run_KeepsStoredHashWhenDryRunRejectsResolvingClaim(t *testing.T) {
 	f := newResolvePegInFixtures()
+	f.expectStoredResolveGone()
 	f.expectResolveInputs()
 	f.expectDryRun(blockchain.BridgeRejectedPegInError)
 	updated := f.expectUpdate(nil)
@@ -616,6 +638,7 @@ func TestResolvePegInUseCase_Run_KeepsStoredHashWhenDryRunRejectsResolvingClaim(
 
 func TestResolvePegInUseCase_Run_ResendsResolveNotMinedInWait(t *testing.T) {
 	f := newResolvePegInFixtures()
+	f.expectStoredResolveGone()
 	f.expectPreparedResolve()
 	resolving := f.expectUpdate(nil)
 	f.expectSend(resolveReceipt(), nil)
@@ -630,6 +653,100 @@ func TestResolvePegInUseCase_Run_ResendsResolveNotMinedInWait(t *testing.T) {
 	assertClaimUpdatedNow(t, *resolving)
 	assert.Equal(t, expectedResolvedClaim(*updated), *updated)
 	assert.True(t, logged())
+	f.assertExpectations(t)
+}
+
+func TestResolvePegInUseCase_Run_StoresResolvingClaimSettledByItsMinedResolve(t *testing.T) {
+	f := newResolvePegInFixtures()
+	f.expectStoredResolveReceipt(storedResolveReceipt(), nil)
+	f.pegIn.EXPECT().PegInResolvedEvent(storedResolveReceipt()).Return(resolvedEvent(claimPegInID), nil).Once()
+	updated := f.expectUpdate(nil)
+	logged := test.AssertLogContains(t, pegin.LogPegInResolved(claimRskAddress, claimDepositTxID, previousResolveTxHash, claimPegInID))
+
+	require.NoError(t, f.useCase.Run(context.Background(), resolvingPegIn(resolveMiningWait+time.Minute)))
+	resolved := expectedResolvedClaim(*updated)
+	resolved.ResolveTxHash = previousResolveTxHash
+	assert.Equal(t, resolved, *updated)
+	assertClaimUpdatedNow(t, *updated)
+	assert.True(t, logged())
+	f.assertExpectations(t)
+}
+
+func TestResolvePegInUseCase_Run_SkipsResolvingClaimWhileItsResolveIsPending(t *testing.T) {
+	f := newResolvePegInFixtures()
+	f.expectStoredResolveReceipt(blockchain.TransactionReceipt{}, blockchain.ReceiptNotFoundError)
+	f.expectStoredResolvePending(true, nil)
+	logged := test.AssertLogContains(t, pegin.LogPegInResolveTransactionPending(claimRskAddress, claimDepositTxID, previousResolveTxHash))
+
+	require.NoError(t, f.useCase.Run(context.Background(), resolvingPegIn(resolveMiningWait+time.Minute)))
+	assert.True(t, logged())
+	f.assertExpectations(t)
+}
+
+func TestResolvePegInUseCase_Run_ChecksChainWhenStoredResolveHasNoEvent(t *testing.T) {
+	log.SetLevel(log.DebugLevel)
+	f := newResolvePegInFixtures()
+	f.expectStoredResolveReceipt(storedResolveReceipt(), nil)
+	f.pegIn.EXPECT().PegInResolvedEvent(storedResolveReceipt()).Return(blockchain.PegInResolvedEvent{}, assert.AnError).Once()
+	f.expectResolveInputs()
+	f.expectDryRun(blockchain.PegInAlreadyProcessedError)
+	f.expectSettlementSearch(resolvedEvents(resolvedEvent(claimPegInID)))
+	updated := f.expectUpdate(nil)
+	logged := test.AssertLogContains(t, pegin.LogPegInResolveReceiptWithoutEvent(claimRskAddress, claimDepositTxID, previousResolveTxHash, assert.AnError))
+
+	require.NoError(t, f.useCase.Run(context.Background(), resolvingPegIn(resolveMiningWait+time.Minute)))
+	assert.Equal(t, expectedResolvedClaim(*updated), *updated)
+	assertClaimUpdatedNow(t, *updated)
+	assert.True(t, logged())
+	f.assertExpectations(t)
+}
+
+func TestResolvePegInUseCase_Run_KeepsResolvingClaimWhenStoredResolveCannotBeRead(t *testing.T) {
+	cases := []struct {
+		name   string
+		expect func(f *resolvePegInFixtures)
+	}{
+		{
+			name: "receipt read",
+			expect: func(f *resolvePegInFixtures) {
+				f.expectStoredResolveReceipt(blockchain.TransactionReceipt{}, assert.AnError)
+			},
+		},
+		{
+			name: "pending read",
+			expect: func(f *resolvePegInFixtures) {
+				f.expectStoredResolveReceipt(blockchain.TransactionReceipt{}, blockchain.ReceiptNotFoundError)
+				f.expectStoredResolvePending(false, assert.AnError)
+			},
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			f := newResolvePegInFixtures()
+			testCase.expect(f)
+
+			err := f.useCase.Run(context.Background(), resolvingPegIn(resolveMiningWait+time.Minute))
+			require.ErrorIs(t, err, assert.AnError)
+			require.ErrorContains(t, err, string(usecases.ResolvePegInId))
+			require.ErrorContains(t, err, "resolve transaction of deposit "+claimDepositTxID)
+			f.assertExpectations(t)
+		})
+	}
+}
+
+func TestResolvePegInUseCase_Run_ResendsResolvingClaimWithoutStoredHash(t *testing.T) {
+	f := newResolvePegInFixtures()
+	claim := resolvingPegIn(resolveMiningWait + time.Minute)
+	claim.ResolveTxHash = ""
+	f.expectPreparedResolve()
+	f.expectUpdate(nil)
+	f.expectSend(resolveReceipt(), nil)
+	f.expectEvent(resolvedEvent(claimPegInID), nil)
+	updated := f.expectUpdate(nil)
+
+	require.NoError(t, f.useCase.Run(context.Background(), claim))
+	assert.Equal(t, expectedResolvedClaim(*updated), *updated)
+	assertClaimUpdatedNow(t, *updated)
 	f.assertExpectations(t)
 }
 

@@ -71,6 +71,14 @@ func LogPegInResolveNotResolvable(rskAddress, depositTxID string, reason error) 
 	return fmt.Sprintf("PegIn deposit %s for %s can't be resolved yet: %v", depositTxID, rskAddress, reason)
 }
 
+func LogPegInResolveTransactionPending(rskAddress, depositTxID, txHash string) string {
+	return fmt.Sprintf("PegIn deposit %s for %s has its resolve transaction %s still pending after the mining wait, so it is not sent again", depositTxID, rskAddress, txHash)
+}
+
+func LogPegInResolveReceiptWithoutEvent(rskAddress, depositTxID, txHash string, err error) string {
+	return fmt.Sprintf("PegIn deposit %s for %s has a mined resolve transaction %s without a PegInResolved event, so the chain is checked again: %v", depositTxID, rskAddress, txHash, err)
+}
+
 func LogPegInResolveResent(rskAddress, depositTxID, previousTxHash string) string {
 	return withLastResolveTx(fmt.Sprintf("PegIn deposit %s for %s is still unresolved after the mining wait; sending the resolve again", depositTxID, rskAddress), previousTxHash)
 }

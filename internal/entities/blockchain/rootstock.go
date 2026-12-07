@@ -113,6 +113,7 @@ type RootstockRpcServer interface {
 	GetHeight(ctx context.Context) (uint64, error)
 	GetTransactionReceipt(ctx context.Context, hash string) (TransactionReceipt, error)
 	FindTransactionReceipt(ctx context.Context, hash string) (TransactionReceipt, error)
+	IsTransactionPending(ctx context.Context, hash string) (bool, error)
 	GetBalance(ctx context.Context, address string) (*entities.Wei, error)
 	GetBlockByHash(ctx context.Context, hash string) (BlockInfo, error)
 	GetBlockByNumber(ctx context.Context, blockNumber *big.Int) (BlockInfo, error)
