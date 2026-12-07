@@ -109,7 +109,7 @@ func (useCase *ClaimPegInUseCase) Run(ctx context.Context, watch rootstock.PegIn
 	}
 	request, err := useCase.prepareClaim(ctx, watch, depositTxID)
 	if errors.Is(err, errPegInClaimBelowMinimum) {
-		useCase.retryBelowMinimumLater(watch.RskAddress, depositTxID)
+		useCase.scheduleBelowMinimumRecheck(watch.RskAddress, depositTxID)
 	} else if errors.Is(err, blockchain.PegInAlreadyProcessedError) {
 		err = useCase.addRaceLostClaim(ctx, request)
 	} else if err == nil {
@@ -132,7 +132,7 @@ func (useCase *ClaimPegInUseCase) waitsBelowMinimum(rskAddress, depositTxID stri
 	return false
 }
 
-func (useCase *ClaimPegInUseCase) retryBelowMinimumLater(rskAddress, depositTxID string) {
+func (useCase *ClaimPegInUseCase) scheduleBelowMinimumRecheck(rskAddress, depositTxID string) {
 	useCase.belowMinimumMutex.Lock()
 	defer useCase.belowMinimumMutex.Unlock()
 	now := time.Now()

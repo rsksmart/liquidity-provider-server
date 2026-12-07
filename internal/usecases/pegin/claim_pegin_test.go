@@ -505,7 +505,7 @@ func assertClaimed(t *testing.T, updated rootstock.PegInClaim) {
 	assert.Equal(t, claimed, updated)
 }
 
-func TestClaimPegInUseCase_Run_SkipsADepositBelowTheMinimumWithoutReadsUntilTheRetryInterval(t *testing.T) {
+func TestClaimPegInUseCase_Run_SkipsDepositBelowMinimumWithoutReadsUntilRetryInterval(t *testing.T) {
 	log.SetLevel(log.DebugLevel)
 	f := newClaimPegInFixturesWithRetryInterval(time.Hour)
 	f.expectBelowMinimumCheck()
@@ -516,7 +516,7 @@ func TestClaimPegInUseCase_Run_SkipsADepositBelowTheMinimumWithoutReadsUntilTheR
 	f.assertExpectations(t)
 }
 
-func TestClaimPegInUseCase_Run_ChecksADepositBelowTheMinimumAgainAfterTheRetryInterval(t *testing.T) {
+func TestClaimPegInUseCase_Run_ChecksDepositBelowMinimumAgainAfterRetryInterval(t *testing.T) {
 	f := newClaimPegInFixturesWithRetryInterval(0)
 	f.expectBelowMinimumCheck()
 	f.expectBelowMinimumCheck()
@@ -526,7 +526,7 @@ func TestClaimPegInUseCase_Run_ChecksADepositBelowTheMinimumAgainAfterTheRetryIn
 	f.assertExpectations(t)
 }
 
-func TestClaimPegInUseCase_Run_ChecksADepositSkippedForAnotherReasonAgainOnTheNextRun(t *testing.T) {
+func TestClaimPegInUseCase_Run_ChecksDepositSkippedForOtherReasonAgainOnNextRun(t *testing.T) {
 	f := newClaimPegInFixturesWithRetryInterval(time.Hour)
 	for range 2 {
 		f.expectNoStoredClaim()
@@ -539,7 +539,7 @@ func TestClaimPegInUseCase_Run_ChecksADepositSkippedForAnotherReasonAgainOnTheNe
 	f.assertExpectations(t)
 }
 
-func TestClaimPegInUseCase_Run_ClaimsADepositOnceTheMinimumDropsBelowItsAmount(t *testing.T) {
+func TestClaimPegInUseCase_Run_ClaimsDepositOnceMinimumDropsBelowItsAmount(t *testing.T) {
 	f := newClaimPegInFixturesWithRetryInterval(0)
 	f.expectBelowMinimumCheck()
 	require.NoError(t, f.run())
@@ -550,7 +550,7 @@ func TestClaimPegInUseCase_Run_ClaimsADepositOnceTheMinimumDropsBelowItsAmount(t
 	f.assertExpectations(t)
 }
 
-func TestClaimPegInUseCase_Run_KeepsCheckingOtherDepositsWhileOneWaitsBelowTheMinimum(t *testing.T) {
+func TestClaimPegInUseCase_Run_KeepsCheckingOtherDepositsWhileOneWaitsBelowMinimum(t *testing.T) {
 	f := newClaimPegInFixturesWithRetryInterval(time.Hour)
 	belowMinimum := new(entities.Wei).Sub(claimConfiguration().MinAmount, entities.NewWei(1))
 	f.claims.EXPECT().Get(mock.Anything, claimRskAddress, claimOtherDepositTxID).Return(nil, nil).Once()
