@@ -315,15 +315,7 @@ func TestPeginContractImpl_PegInResolvedEvent(t *testing.T) {
 
 		result, err := h.contract.PegInResolvedEvent(receiptWith(unrelated, pegInResolvedTransactionLog(t, pegInContractAddress, event)))
 		require.NoError(t, err)
-		assert.Equal(t, blockchain.PegInResolvedEvent{
-			PegInID:       "6c0c1c2ba8a9cd4f0a3f0e15cc1d0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b",
-			Claimer:       "0x9D93929A9099be4355fC2389FbF253982F9dF47c",
-			Registrant:    "0x4a9D4b6E3C9f2D1B0aC5E7f8B9C0d1e2F3a4b5c6",
-			Released:      entities.NewWei(5000000000000000),
-			ClaimerPayout: entities.NewWei(4970000000000000),
-			RegistrantFee: entities.NewWei(10000000000000),
-			UserPayout:    entities.NewWei(20000000000000),
-		}, result)
+		assert.Equal(t, expectedPegInResolvedEvent(txHash), result)
 	})
 
 	t.Run("fails when the receipt has no PegInResolved event", func(t *testing.T) {
@@ -361,5 +353,120 @@ func TestPeginContractImpl_PegInResolvedEvent(t *testing.T) {
 		result, err := h.contract.PegInResolvedEvent(receiptWith(malformed))
 		require.ErrorContains(t, err, "PegInResolved event in transaction "+txHash+": ")
 		assert.Equal(t, blockchain.PegInResolvedEvent{}, result)
+	})
+}
+
+func expectedPegInResolvedEvent(txHash string) blockchain.PegInResolvedEvent {
+	return blockchain.PegInResolvedEvent{
+		TxHash:        txHash,
+		PegInID:       "6c0c1c2ba8a9cd4f0a3f0e15cc1d0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b",
+		Claimer:       "0x9D93929A9099be4355fC2389FbF253982F9dF47c",
+		Registrant:    "0x4a9D4b6E3C9f2D1B0aC5E7f8B9C0d1e2F3a4b5c6",
+		Released:      entities.NewWei(5000000000000000),
+		ClaimerPayout: entities.NewWei(4970000000000000),
+		RegistrantFee: entities.NewWei(10000000000000),
+		UserPayout:    entities.NewWei(20000000000000),
+	}
+}
+
+func pegInResolvedLog(t *testing.T, txHash common.Hash) geth.Log {
+	t.Helper()
+	transactionLog := pegInResolvedTransactionLog(t, common.HexToAddress(test.AnyRskAddress), pegInResolvedTestEvent())
+	topics := make([]common.Hash, 0, len(transactionLog.Topics))
+	for _, topic := range transactionLog.Topics {
+		topics = append(topics, topic)
+	}
+	return geth.Log{
+		Address: common.HexToAddress(transactionLog.Address),
+		Topics:  topics,
+		Data:    transactionLog.Data,
+		TxHash:  txHash,
+	}
+}
+
+const (
+	settlementPegInID   = "6c0c1c2ba8a9cd4f0a3f0e15cc1d0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b"
+	settlementFromBlock = uint64(4000)
+	settlementToBlock   = uint64(4999)
+)
+
+var settlementTxHash = common.HexToHash("0x7a3c5e8f9b1d2a4c6e8f0a2b4c6d8e0f1a3b5c7d9e1f3a5b7c9d1e3f5a7b9c1d")
+
+func resolvedEventsFilterQuery() ethereum.FilterQuery {
+	resolvedId := rootstocktest.Abis.PegInCommitFirst.Events[commitFirstBindings.PeginCommitFirstContractPegInResolvedEventName].ID
+	return ethereum.FilterQuery{
+		FromBlock: new(big.Int).SetUint64(settlementFromBlock),
+		ToBlock:   new(big.Int).SetUint64(settlementToBlock),
+		Addresses: []common.Address{common.HexToAddress(test.AnyRskAddress)},
+		Topics:    [][]common.Hash{{resolvedId}, {common.HexToHash(settlementPegInID)}},
+	}
+}
+
+func getResolvedEvents(h requestPegInHarness) ([]blockchain.PegInResolvedEvent, error) {
+	return h.contract.GetPegInResolvedEvents(context.Background(), settlementPegInID, settlementFromBlock, settlementToBlock)
+}
+
+func TestPeginContractImpl_GetPegInResolvedEvents(t *testing.T) {
+	t.Run("returns the PegInResolved events of the peg-in in the block range", func(t *testing.T) {
+		h := newRequestPegInHarness(t)
+		otherTx := common.HexToHash("0x01")
+		h.client.EXPECT().FilterLogs(mock.Anything, resolvedEventsFilterQuery()).
+			Return([]geth.Log{pegInResolvedLog(t, settlementTxHash), pegInResolvedLog(t, otherTx)}, nil).Once()
+
+		result, err := getResolvedEvents(h)
+		require.NoError(t, err)
+		assert.Equal(t, []blockchain.PegInResolvedEvent{
+			expectedPegInResolvedEvent(settlementTxHash.String()),
+			expectedPegInResolvedEvent(otherTx.String()),
+		}, result)
+		h.client.AssertExpectations(t)
+	})
+
+	t.Run("returns no events when the range has none", func(t *testing.T) {
+		h := newRequestPegInHarness(t)
+		h.client.EXPECT().FilterLogs(mock.Anything, resolvedEventsFilterQuery()).Return([]geth.Log{}, nil).Once()
+
+		result, err := getResolvedEvents(h)
+		require.NoError(t, err)
+		assert.Empty(t, result)
+		h.client.AssertExpectations(t)
+	})
+}
+
+func TestPeginContractImpl_GetPegInResolvedEvents_Errors(t *testing.T) {
+	txHash := settlementTxHash.String()
+	shortResolved := pegInResolvedLog(t, settlementTxHash)
+	shortResolved.Data = shortResolved.Data[:96]
+	withoutIndexedTopics := pegInResolvedLog(t, settlementTxHash)
+	withoutIndexedTopics.Topics = withoutIndexedTopics.Topics[:1]
+	cases := []struct {
+		name    string
+		log     geth.Log
+		message string
+	}{
+		{name: "unexpected data size", log: shortResolved, message: "PegInResolved event in transaction " + txHash + " has 96 data bytes, expected 128"},
+		{name: "missing indexed topics", log: withoutIndexedTopics, message: "PegInResolved event in transaction " + txHash + ": "},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			h := newRequestPegInHarness(t)
+			h.client.EXPECT().FilterLogs(mock.Anything, resolvedEventsFilterQuery()).Return([]geth.Log{testCase.log}, nil).Once()
+
+			result, err := getResolvedEvents(h)
+			require.ErrorContains(t, err, testCase.message)
+			assert.Nil(t, result)
+			h.client.AssertExpectations(t)
+		})
+	}
+
+	t.Run("returns the filter error", func(t *testing.T) {
+		h := newRequestPegInHarness(t)
+		h.client.EXPECT().FilterLogs(mock.Anything, resolvedEventsFilterQuery()).Return(nil, assert.AnError).Once()
+
+		result, err := getResolvedEvents(h)
+		require.ErrorIs(t, err, assert.AnError)
+		require.ErrorContains(t, err, "resolved events of pegin "+settlementPegInID)
+		assert.Nil(t, result)
+		h.client.AssertExpectations(t)
 	})
 }

@@ -69,6 +69,7 @@ type ResolvePegInParams struct {
 }
 
 type PegInResolvedEvent struct {
+	TxHash        string
 	PegInID       string
 	Claimer       string
 	Registrant    string
@@ -141,6 +142,7 @@ type PeginContract interface {
 	SimulateResolvePegIn(params ResolvePegInParams) error
 	ResolvePegIn(params ResolvePegInParams) (TransactionReceipt, error)
 	PegInResolvedEvent(receipt TransactionReceipt) (PegInResolvedEvent, error)
+	GetPegInResolvedEvents(ctx context.Context, pegInID string, fromBlock, toBlock uint64) ([]PegInResolvedEvent, error)
 }
 
 type PegoutContract interface {

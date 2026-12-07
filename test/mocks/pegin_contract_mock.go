@@ -3,6 +3,8 @@
 package mocks
 
 import (
+	context "context"
+
 	entities "github.com/rsksmart/liquidity-provider-server/internal/entities"
 	blockchain "github.com/rsksmart/liquidity-provider-server/internal/entities/blockchain"
 	mock "github.com/stretchr/testify/mock"
@@ -177,6 +179,67 @@ func (_c *PeginContractMock_GetBalance_Call) Return(_a0 *entities.Wei, _a1 error
 }
 
 func (_c *PeginContractMock_GetBalance_Call) RunAndReturn(run func(string) (*entities.Wei, error)) *PeginContractMock_GetBalance_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetPegInResolvedEvents provides a mock function with given fields: ctx, pegInID, fromBlock, toBlock
+func (_m *PeginContractMock) GetPegInResolvedEvents(ctx context.Context, pegInID string, fromBlock uint64, toBlock uint64) ([]blockchain.PegInResolvedEvent, error) {
+	ret := _m.Called(ctx, pegInID, fromBlock, toBlock)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetPegInResolvedEvents")
+	}
+
+	var r0 []blockchain.PegInResolvedEvent
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, uint64, uint64) ([]blockchain.PegInResolvedEvent, error)); ok {
+		return rf(ctx, pegInID, fromBlock, toBlock)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, uint64, uint64) []blockchain.PegInResolvedEvent); ok {
+		r0 = rf(ctx, pegInID, fromBlock, toBlock)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]blockchain.PegInResolvedEvent)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, uint64, uint64) error); ok {
+		r1 = rf(ctx, pegInID, fromBlock, toBlock)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// PeginContractMock_GetPegInResolvedEvents_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetPegInResolvedEvents'
+type PeginContractMock_GetPegInResolvedEvents_Call struct {
+	*mock.Call
+}
+
+// GetPegInResolvedEvents is a helper method to define mock.On call
+//   - ctx context.Context
+//   - pegInID string
+//   - fromBlock uint64
+//   - toBlock uint64
+func (_e *PeginContractMock_Expecter) GetPegInResolvedEvents(ctx interface{}, pegInID interface{}, fromBlock interface{}, toBlock interface{}) *PeginContractMock_GetPegInResolvedEvents_Call {
+	return &PeginContractMock_GetPegInResolvedEvents_Call{Call: _e.mock.On("GetPegInResolvedEvents", ctx, pegInID, fromBlock, toBlock)}
+}
+
+func (_c *PeginContractMock_GetPegInResolvedEvents_Call) Run(run func(ctx context.Context, pegInID string, fromBlock uint64, toBlock uint64)) *PeginContractMock_GetPegInResolvedEvents_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(uint64), args[3].(uint64))
+	})
+	return _c
+}
+
+func (_c *PeginContractMock_GetPegInResolvedEvents_Call) Return(_a0 []blockchain.PegInResolvedEvent, _a1 error) *PeginContractMock_GetPegInResolvedEvents_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *PeginContractMock_GetPegInResolvedEvents_Call) RunAndReturn(run func(context.Context, string, uint64, uint64) ([]blockchain.PegInResolvedEvent, error)) *PeginContractMock_GetPegInResolvedEvents_Call {
 	_c.Call.Return(run)
 	return _c
 }
