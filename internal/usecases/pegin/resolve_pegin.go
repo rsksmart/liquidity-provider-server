@@ -202,7 +202,7 @@ func (useCase *ResolvePegInUseCase) findOwnResolvedEvent(
 	if err != nil {
 		return blockchain.PegInResolvedEvent{}, err
 	}
-	return ownResolvedEvent(claim, claimReceipt, resolved)
+	return useCase.ownResolvedEvent(claim, claimReceipt, resolved)
 }
 
 func (useCase *ResolvePegInUseCase) findResolvedEvents(
@@ -227,7 +227,7 @@ func (useCase *ResolvePegInUseCase) findResolvedEvents(
 	return nil, nil
 }
 
-func ownResolvedEvent(
+func (useCase *ResolvePegInUseCase) ownResolvedEvent(
 	claim rootstock.PegInClaim,
 	claimReceipt blockchain.TransactionReceipt,
 	resolved []blockchain.PegInResolvedEvent,
