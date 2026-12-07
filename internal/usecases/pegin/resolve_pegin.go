@@ -71,8 +71,10 @@ func (useCase *ResolvePegInUseCase) resolve(ctx context.Context, claim rootstock
 	if err := useCase.checkResolvable(claim); err != nil {
 		return err
 	}
-	if stored, err := useCase.storeMinedResolve(ctx, claim); stored || err != nil {
-		return err
+	if claim.State == rootstock.PegInClaimResolving {
+		if settled, err := useCase.checkStoredResolve(ctx, claim); settled || err != nil {
+			return err
+		}
 	}
 	params, err := useCase.prepareResolve(claim)
 	switch {
@@ -85,8 +87,8 @@ func (useCase *ResolvePegInUseCase) resolve(ctx context.Context, claim rootstock
 	}
 }
 
-func (useCase *ResolvePegInUseCase) storeMinedResolve(ctx context.Context, claim rootstock.PegInClaim) (stored bool, err error) {
-	if claim.State != rootstock.PegInClaimResolving || claim.ResolveTxHash == "" {
+func (useCase *ResolvePegInUseCase) checkStoredResolve(ctx context.Context, claim rootstock.PegInClaim) (settled bool, err error) {
+	if claim.ResolveTxHash == "" {
 		return false, nil
 	}
 	receipt, err := useCase.rpc.Rsk.FindTransactionReceipt(ctx, claim.ResolveTxHash)
