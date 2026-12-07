@@ -17,7 +17,9 @@ import (
 
 var PegInClaimNotResolvableError = errors.New("pegin claim can't be resolved in its state")
 
-var PegInRefundedByBridgeError = errors.New("bridge refunded the pegin deposit")
+var PegInResolvedEventNotFoundError = errors.New("pegin resolved event not found")
+
+var PegInResolvedForOtherClaimerError = errors.New("pegin resolved for another claimer")
 
 var errPegInResolveSkipped = errors.New("pegin resolve skipped")
 
@@ -149,7 +151,7 @@ func (useCase *ResolvePegInUseCase) storeResolveOutcome(
 	case errors.Is(resolveErr, blockchain.PegInAlreadyProcessedError):
 		return useCase.storeSettlementFromChain(ctx, claim)
 	case errors.Is(resolveErr, blockchain.BridgeRejectedPegInError):
-		return useCase.storeFailedResolve(ctx, claim, "", resolveErr)
+		return useCase.storeFailedResolve(ctx, claim, resolveErr)
 	default:
 		return resolveErr
 	}
@@ -161,11 +163,6 @@ func (useCase *ResolvePegInUseCase) storeSentResolve(
 	receipt blockchain.TransactionReceipt,
 ) error {
 	event, eventErr := useCase.contracts.PegIn.PegInResolvedEvent(receipt)
-	if eventErr != nil {
-		if refund, refundErr := useCase.contracts.PegIn.BridgeCapExceededEvent(receipt); refundErr == nil {
-			return useCase.storeFailedResolve(ctx, claim, receipt.TransactionHash, useCase.refundError(refund))
-		}
-	}
 	claim.State = rootstock.PegInClaimResolved
 	claim.ResolveTxHash = receipt.TransactionHash
 	claim.ClaimerPayout = event.ClaimerPayout
@@ -178,19 +175,10 @@ func (useCase *ResolvePegInUseCase) storeSentResolve(
 }
 
 func (useCase *ResolvePegInUseCase) storeSettlementFromChain(ctx context.Context, claim rootstock.PegInClaim) error {
-	claimReceipt, err := useCase.rpc.Rsk.GetTransactionReceipt(ctx, claim.TxHash)
+	event, err := useCase.findOwnResolvedEvent(ctx, claim)
 	if err != nil {
 		return fmt.Errorf("settlement of deposit %s: %w", claim.DepositTxID, err)
 	}
-	events, err := useCase.findSettlementEvents(ctx, claim.PegInID, claimReceipt.BlockNumber)
-	if err != nil {
-		return fmt.Errorf("settlement of deposit %s: %w", claim.DepositTxID, err)
-	}
-	if len(events.CapExceeded) > 0 {
-		refund := events.CapExceeded[0]
-		return useCase.storeFailedResolve(ctx, claim, refund.TxHash, useCase.refundError(refund))
-	}
-	event := useCase.ownResolvedEvent(claim, claimReceipt, events.Resolved)
 	claim.State = rootstock.PegInClaimResolved
 	claim.ResolveTxHash = event.TxHash
 	claim.ClaimerPayout = event.ClaimerPayout
@@ -202,56 +190,68 @@ func (useCase *ResolvePegInUseCase) storeSettlementFromChain(ctx context.Context
 	return nil
 }
 
-func (useCase *ResolvePegInUseCase) findSettlementEvents(
+func (useCase *ResolvePegInUseCase) findOwnResolvedEvent(
+	ctx context.Context,
+	claim rootstock.PegInClaim,
+) (blockchain.PegInResolvedEvent, error) {
+	claimReceipt, err := useCase.rpc.Rsk.GetTransactionReceipt(ctx, claim.TxHash)
+	if err != nil {
+		return blockchain.PegInResolvedEvent{}, err
+	}
+	resolved, err := useCase.findResolvedEvents(ctx, claim.PegInID, claimReceipt.BlockNumber)
+	if err != nil {
+		return blockchain.PegInResolvedEvent{}, err
+	}
+	return ownResolvedEvent(claim, claimReceipt, resolved)
+}
+
+func (useCase *ResolvePegInUseCase) findResolvedEvents(
 	ctx context.Context,
 	pegInID string,
 	fromBlock uint64,
-) (blockchain.PegInSettlementEvents, error) {
+) ([]blockchain.PegInResolvedEvent, error) {
 	head, err := useCase.rpc.Rsk.GetHeight(ctx)
 	if err != nil {
-		return blockchain.PegInSettlementEvents{}, err
+		return nil, err
 	}
 	for pageStart := fromBlock; pageStart <= head; pageStart += pegInSettlementSearchPageSize {
 		pageEnd := min(pageStart+pegInSettlementSearchPageSize-1, head)
-		events, pageErr := useCase.contracts.PegIn.GetPegInSettlementEvents(ctx, pegInID, pageStart, pageEnd)
+		events, pageErr := useCase.contracts.PegIn.GetPegInResolvedEvents(ctx, pegInID, pageStart, pageEnd)
 		if pageErr != nil {
-			return blockchain.PegInSettlementEvents{}, pageErr
+			return nil, pageErr
 		}
-		if len(events.Resolved) > 0 || len(events.CapExceeded) > 0 {
+		if len(events) > 0 {
 			return events, nil
 		}
 	}
-	return blockchain.PegInSettlementEvents{}, nil
+	return nil, nil
 }
 
-func (useCase *ResolvePegInUseCase) ownResolvedEvent(
+func ownResolvedEvent(
 	claim rootstock.PegInClaim,
 	claimReceipt blockchain.TransactionReceipt,
 	resolved []blockchain.PegInResolvedEvent,
-) blockchain.PegInResolvedEvent {
-	switch {
-	case len(resolved) == 0:
-		log.Error(LogPegInSettlementEventNotFound(claim.DepositTxID, claim.PegInID, claimReceipt.BlockNumber))
-		return blockchain.PegInResolvedEvent{}
-	case !strings.EqualFold(resolved[0].Claimer, claimReceipt.From):
-		log.Error(LogPegInSettlementClaimerMismatch(claim.DepositTxID, resolved[0].TxHash, resolved[0].Claimer, claimReceipt.From))
-		return blockchain.PegInResolvedEvent{}
+) (blockchain.PegInResolvedEvent, error) {
+	if len(resolved) == 0 {
+		return blockchain.PegInResolvedEvent{}, fmt.Errorf(
+			"%w: pegInId %s since block %d", PegInResolvedEventNotFoundError, claim.PegInID, claimReceipt.BlockNumber,
+		)
 	}
-	return resolved[0]
-}
-
-func (useCase *ResolvePegInUseCase) refundError(refund blockchain.BridgeCapExceededEvent) error {
-	return fmt.Errorf("%w in transaction %s with code %d", PegInRefundedByBridgeError, refund.TxHash, refund.ErrorCode)
+	if !strings.EqualFold(resolved[0].Claimer, claimReceipt.From) {
+		return blockchain.PegInResolvedEvent{}, fmt.Errorf(
+			"%w: transaction %s pays %s, not %s who sent the claim",
+			PegInResolvedForOtherClaimerError, resolved[0].TxHash, resolved[0].Claimer, claimReceipt.From,
+		)
+	}
+	return resolved[0], nil
 }
 
 func (useCase *ResolvePegInUseCase) storeFailedResolve(
 	ctx context.Context,
 	claim rootstock.PegInClaim,
-	txHash string,
 	failure error,
 ) error {
 	claim.State = rootstock.PegInClaimResolveFailed
-	claim.ResolveTxHash = txHash
 	if err := useCase.storeClaim(ctx, claim); err != nil {
 		return errors.Join(failure, err)
 	}

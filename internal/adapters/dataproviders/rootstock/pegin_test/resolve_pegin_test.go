@@ -392,145 +392,81 @@ const (
 
 var settlementTxHash = common.HexToHash("0x7a3c5e8f9b1d2a4c6e8f0a2b4c6d8e0f1a3b5c7d9e1f3a5b7c9d1e3f5a7b9c1d")
 
-func bridgeCapExceededEventId() common.Hash {
-	return rootstocktest.Abis.PegInCommitFirst.Events[commitFirstBindings.PeginCommitFirstContractBridgeCapExceededEventName].ID
-}
-
-func bridgeCapExceededLog(txHash common.Hash) geth.Log {
-	return geth.Log{
-		Address: common.HexToAddress(test.AnyRskAddress),
-		Topics: []common.Hash{
-			bridgeCapExceededEventId(),
-			common.HexToHash(settlementPegInID),
-			common.BigToHash(new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(200))),
-		},
-		TxHash: txHash,
-	}
-}
-
-func expectedBridgeCapExceededEvent(txHash string) blockchain.BridgeCapExceededEvent {
-	return blockchain.BridgeCapExceededEvent{TxHash: txHash, PegInID: settlementPegInID, ErrorCode: -200}
-}
-
-func settlementFilterQuery() ethereum.FilterQuery {
+func resolvedEventsFilterQuery() ethereum.FilterQuery {
 	resolvedId := rootstocktest.Abis.PegInCommitFirst.Events[commitFirstBindings.PeginCommitFirstContractPegInResolvedEventName].ID
 	return ethereum.FilterQuery{
 		FromBlock: new(big.Int).SetUint64(settlementFromBlock),
 		ToBlock:   new(big.Int).SetUint64(settlementToBlock),
 		Addresses: []common.Address{common.HexToAddress(test.AnyRskAddress)},
-		Topics:    [][]common.Hash{{resolvedId, bridgeCapExceededEventId()}, {common.HexToHash(settlementPegInID)}},
+		Topics:    [][]common.Hash{{resolvedId}, {common.HexToHash(settlementPegInID)}},
 	}
 }
 
-func getSettlementEvents(h requestPegInHarness) (blockchain.PegInSettlementEvents, error) {
-	return h.contract.GetPegInSettlementEvents(context.Background(), settlementPegInID, settlementFromBlock, settlementToBlock)
+func getResolvedEvents(h requestPegInHarness) ([]blockchain.PegInResolvedEvent, error) {
+	return h.contract.GetPegInResolvedEvents(context.Background(), settlementPegInID, settlementFromBlock, settlementToBlock)
 }
 
-func TestPeginContractImpl_GetPegInSettlementEvents(t *testing.T) {
-	t.Run("returns the PegInResolved and BridgeCapExceeded events of the peg-in in the block range", func(t *testing.T) {
+func TestPeginContractImpl_GetPegInResolvedEvents(t *testing.T) {
+	t.Run("returns the PegInResolved events of the peg-in in the block range", func(t *testing.T) {
 		h := newRequestPegInHarness(t)
 		otherTx := common.HexToHash("0x01")
-		h.client.EXPECT().FilterLogs(mock.Anything, settlementFilterQuery()).
-			Return([]geth.Log{pegInResolvedLog(t, settlementTxHash), bridgeCapExceededLog(otherTx)}, nil).Once()
+		h.client.EXPECT().FilterLogs(mock.Anything, resolvedEventsFilterQuery()).
+			Return([]geth.Log{pegInResolvedLog(t, settlementTxHash), pegInResolvedLog(t, otherTx)}, nil).Once()
 
-		result, err := getSettlementEvents(h)
+		result, err := getResolvedEvents(h)
 		require.NoError(t, err)
-		assert.Equal(t, blockchain.PegInSettlementEvents{
-			Resolved:    []blockchain.PegInResolvedEvent{expectedPegInResolvedEvent(settlementTxHash.String())},
-			CapExceeded: []blockchain.BridgeCapExceededEvent{expectedBridgeCapExceededEvent(otherTx.String())},
+		assert.Equal(t, []blockchain.PegInResolvedEvent{
+			expectedPegInResolvedEvent(settlementTxHash.String()),
+			expectedPegInResolvedEvent(otherTx.String()),
 		}, result)
 		h.client.AssertExpectations(t)
 	})
 
 	t.Run("returns no events when the range has none", func(t *testing.T) {
 		h := newRequestPegInHarness(t)
-		h.client.EXPECT().FilterLogs(mock.Anything, settlementFilterQuery()).Return([]geth.Log{}, nil).Once()
+		h.client.EXPECT().FilterLogs(mock.Anything, resolvedEventsFilterQuery()).Return([]geth.Log{}, nil).Once()
 
-		result, err := getSettlementEvents(h)
+		result, err := getResolvedEvents(h)
 		require.NoError(t, err)
-		assert.Equal(t, blockchain.PegInSettlementEvents{}, result)
+		assert.Empty(t, result)
 		h.client.AssertExpectations(t)
 	})
 }
 
-func TestPeginContractImpl_GetPegInSettlementEvents_Errors(t *testing.T) {
+func TestPeginContractImpl_GetPegInResolvedEvents_Errors(t *testing.T) {
 	txHash := settlementTxHash.String()
-	withoutIndexedTopics := func(eventLog geth.Log) geth.Log {
-		eventLog.Topics = eventLog.Topics[:1]
-		return eventLog
-	}
 	shortResolved := pegInResolvedLog(t, settlementTxHash)
 	shortResolved.Data = shortResolved.Data[:96]
-	capWithData := bridgeCapExceededLog(settlementTxHash)
-	capWithData.Data = []byte{1}
+	withoutIndexedTopics := pegInResolvedLog(t, settlementTxHash)
+	withoutIndexedTopics.Topics = withoutIndexedTopics.Topics[:1]
 	cases := []struct {
 		name    string
 		log     geth.Log
 		message string
 	}{
-		{name: "PegInResolved with unexpected data size", log: shortResolved, message: "PegInResolved event in transaction " + txHash + " has 96 data bytes, expected 128"},
-		{name: "PegInResolved without indexed topics", log: withoutIndexedTopics(pegInResolvedLog(t, settlementTxHash)), message: "PegInResolved event in transaction " + txHash + ": "},
-		{name: "BridgeCapExceeded with data", log: capWithData, message: "BridgeCapExceeded event in transaction " + txHash + " has 1 data bytes, expected 0"},
-		{name: "BridgeCapExceeded without indexed topics", log: withoutIndexedTopics(bridgeCapExceededLog(settlementTxHash)), message: "BridgeCapExceeded event in transaction " + txHash + ": "},
-		{name: "log without topics", log: geth.Log{Data: shortResolved.Data, TxHash: settlementTxHash}, message: "PegInResolved event in transaction " + txHash + " has 96 data bytes, expected 128"},
+		{name: "unexpected data size", log: shortResolved, message: "PegInResolved event in transaction " + txHash + " has 96 data bytes, expected 128"},
+		{name: "missing indexed topics", log: withoutIndexedTopics, message: "PegInResolved event in transaction " + txHash + ": "},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			h := newRequestPegInHarness(t)
-			h.client.EXPECT().FilterLogs(mock.Anything, settlementFilterQuery()).Return([]geth.Log{testCase.log}, nil).Once()
+			h.client.EXPECT().FilterLogs(mock.Anything, resolvedEventsFilterQuery()).Return([]geth.Log{testCase.log}, nil).Once()
 
-			result, err := getSettlementEvents(h)
+			result, err := getResolvedEvents(h)
 			require.ErrorContains(t, err, testCase.message)
-			assert.Equal(t, blockchain.PegInSettlementEvents{}, result)
+			assert.Nil(t, result)
 			h.client.AssertExpectations(t)
 		})
 	}
 
 	t.Run("returns the filter error", func(t *testing.T) {
 		h := newRequestPegInHarness(t)
-		h.client.EXPECT().FilterLogs(mock.Anything, settlementFilterQuery()).Return(nil, assert.AnError).Once()
+		h.client.EXPECT().FilterLogs(mock.Anything, resolvedEventsFilterQuery()).Return(nil, assert.AnError).Once()
 
-		result, err := getSettlementEvents(h)
+		result, err := getResolvedEvents(h)
 		require.ErrorIs(t, err, assert.AnError)
-		require.ErrorContains(t, err, "settlement events of pegin "+settlementPegInID)
-		assert.Equal(t, blockchain.PegInSettlementEvents{}, result)
+		require.ErrorContains(t, err, "resolved events of pegin "+settlementPegInID)
+		assert.Nil(t, result)
 		h.client.AssertExpectations(t)
-	})
-}
-
-func TestPeginContractImpl_BridgeCapExceededEvent(t *testing.T) {
-	txHash := settlementTxHash.String()
-	toTransactionLog := func(eventLog geth.Log) blockchain.TransactionLog {
-		topics := make([][32]byte, 0, len(eventLog.Topics))
-		for _, topic := range eventLog.Topics {
-			topics = append(topics, topic)
-		}
-		return blockchain.TransactionLog{Address: eventLog.Address.String(), Topics: topics, Data: eventLog.Data}
-	}
-	receiptWith := func(logs ...blockchain.TransactionLog) blockchain.TransactionReceipt {
-		return blockchain.TransactionReceipt{TransactionHash: txHash, Logs: logs}
-	}
-
-	t.Run("decodes the BridgeCapExceeded event of the pegin contract", func(t *testing.T) {
-		h := newRequestPegInHarness(t)
-		result, err := h.contract.BridgeCapExceededEvent(receiptWith(toTransactionLog(bridgeCapExceededLog(settlementTxHash))))
-		require.NoError(t, err)
-		assert.Equal(t, expectedBridgeCapExceededEvent(txHash), result)
-	})
-
-	t.Run("fails when the receipt has no BridgeCapExceeded event", func(t *testing.T) {
-		h := newRequestPegInHarness(t)
-		result, err := h.contract.BridgeCapExceededEvent(receiptWith(toTransactionLog(pegInResolvedLog(t, settlementTxHash))))
-		require.EqualError(t, err, "BridgeCapExceeded event not found in transaction "+txHash)
-		assert.Equal(t, blockchain.BridgeCapExceededEvent{}, result)
-	})
-
-	t.Run("returns the unpack error of a BridgeCapExceeded log without its indexed topics", func(t *testing.T) {
-		h := newRequestPegInHarness(t)
-		malformed := bridgeCapExceededLog(settlementTxHash)
-		malformed.Topics = malformed.Topics[:1]
-		result, err := h.contract.BridgeCapExceededEvent(receiptWith(toTransactionLog(malformed)))
-		require.ErrorContains(t, err, "BridgeCapExceeded event in transaction "+txHash+": ")
-		assert.Equal(t, blockchain.BridgeCapExceededEvent{}, result)
 	})
 }
