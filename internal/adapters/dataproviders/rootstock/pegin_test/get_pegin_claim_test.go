@@ -36,9 +36,14 @@ func claimedPegInRecord() blockchain.PegInClaimRecord {
 
 func packPegInClaim(t *testing.T, claimer common.Address, success bool, amounts [3]int64, requestBlock int64) []byte {
 	t.Helper()
-	packed, err := rootstocktest.Abis.PegInCommitFirst.Methods["getPegInClaim"].Outputs.Pack(
-		claimer, success, big.NewInt(amounts[0]), big.NewInt(amounts[1]), big.NewInt(amounts[2]), big.NewInt(requestBlock),
-	)
+	packed, err := rootstocktest.Abis.PegInCommitFirst.Methods["getPegInClaim"].Outputs.Pack(commitFirstBindings.IPegInCommitFirstPegInClaim{
+		Claimer:       claimer,
+		Success:       success,
+		FrontedAmount: big.NewInt(amounts[0]),
+		FeeAtClaim:    big.NewInt(amounts[1]),
+		GasFeeAtClaim: big.NewInt(amounts[2]),
+		RequestBlock:  big.NewInt(requestBlock),
+	})
 	require.NoError(t, err)
 	return packed
 }

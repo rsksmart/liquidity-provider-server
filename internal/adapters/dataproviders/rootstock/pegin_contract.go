@@ -338,7 +338,7 @@ func (peginContract *peginContractImpl) GetPegInClaim(pegInID string) (blockchai
 	}
 	callData := peginContract.commitFirst.PackGetPegInClaim([common.HashLength]byte(id))
 	claim, err := rskRetry(peginContract.retryParams.Retries, peginContract.retryParams.Sleep,
-		func() (commitFirst.GetPegInClaimOutput, error) {
+		func() (commitFirst.IPegInCommitFirstPegInClaim, error) {
 			return bind.Call(peginContract.contract, &bind.CallOpts{}, callData, peginContract.commitFirst.UnpackGetPegInClaim)
 		})
 	if err != nil {
