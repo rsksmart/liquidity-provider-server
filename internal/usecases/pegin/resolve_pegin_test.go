@@ -872,12 +872,14 @@ func TestResolvePegInUseCase_Run_StoresResultAfterCallerContextEnds(t *testing.T
 	f.assertExpectations(t)
 }
 
-func TestResolvePegInUseCase_Run_ReturnsUpdateError(t *testing.T) {
-	cases := []struct {
-		name   string
-		claim  rootstock.PegInClaim
-		expect func(f *resolvePegInFixtures)
-	}{
+type resolveUpdateErrorCase struct {
+	name   string
+	claim  rootstock.PegInClaim
+	expect func(f *resolvePegInFixtures)
+}
+
+func resolveUpdateErrorCases() []resolveUpdateErrorCase {
+	return []resolveUpdateErrorCase{
 		{
 			name:  "after the stored resolve is found mined",
 			claim: resolvingPegIn(resolveMiningWait + time.Minute),
@@ -923,7 +925,10 @@ func TestResolvePegInUseCase_Run_ReturnsUpdateError(t *testing.T) {
 			},
 		},
 	}
-	for _, testCase := range cases {
+}
+
+func TestResolvePegInUseCase_Run_ReturnsUpdateError(t *testing.T) {
+	for _, testCase := range resolveUpdateErrorCases() {
 		t.Run(testCase.name, func(t *testing.T) {
 			f := newResolvePegInFixtures()
 			testCase.expect(f)
