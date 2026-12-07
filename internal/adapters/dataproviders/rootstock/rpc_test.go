@@ -635,3 +635,69 @@ func TestRskjRpcServer_PeerCount(t *testing.T) {
 		client.AssertExpectations(t)
 	})
 }
+
+func TestRskjRpcServer_IsTransactionPending(t *testing.T) {
+	cases := []struct {
+		name      string
+		isPending bool
+	}{
+		{name: "should return true for a transaction waiting to be mined", isPending: true},
+		{name: "should return false for a mined transaction", isPending: false},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			client := mocks.NewRpcClientBindingMock(t)
+			client.EXPECT().TransactionByHash(test.AnyCtx, common.HexToHash(txHash)).Return(nil, testCase.isPending, nil).Once()
+			rpc := rootstock.NewRskjRpcServer(rootstock.NewRskClient(client), rootstock.DefaultRetryParams)
+
+			pending, err := rpc.IsTransactionPending(context.Background(), txHash)
+
+			require.NoError(t, err)
+			assert.Equal(t, testCase.isPending, pending)
+		})
+	}
+	t.Run("should return false at once when the node doesn't know the transaction", func(t *testing.T) {
+		client := mocks.NewRpcClientBindingMock(t)
+		client.EXPECT().TransactionByHash(test.AnyCtx, common.HexToHash(txHash)).Return(nil, false, ethereum.NotFound).Once()
+		rpc := rootstock.NewRskjRpcServer(rootstock.NewRskClient(client), rootstock.DefaultRetryParams)
+
+		pending, err := rpc.IsTransactionPending(context.Background(), txHash)
+
+		require.NoError(t, err)
+		assert.False(t, pending)
+	})
+	t.Run("should reject an invalid hash without calling the node", func(t *testing.T) {
+		client := mocks.NewRpcClientBindingMock(t)
+		rpc := rootstock.NewRskjRpcServer(rootstock.NewRskClient(client), rootstock.DefaultRetryParams)
+
+		pending, err := rpc.IsTransactionPending(context.Background(), test.AnyString)
+
+		require.EqualError(t, err, "invalid transaction hash")
+		assert.False(t, pending)
+	})
+}
+
+func TestRskjRpcServer_IsTransactionPending_RetriesOtherErrors(t *testing.T) {
+	retryParams := rootstock.RetryParams{Retries: 3, Sleep: time.Millisecond}
+	t.Run("should retry other errors and return the last one", func(t *testing.T) {
+		client := mocks.NewRpcClientBindingMock(t)
+		client.EXPECT().TransactionByHash(test.AnyCtx, common.HexToHash(txHash)).Return(nil, false, assert.AnError).Times(3)
+		rpc := rootstock.NewRskjRpcServer(rootstock.NewRskClient(client), retryParams)
+
+		pending, err := rpc.IsTransactionPending(context.Background(), txHash)
+
+		require.ErrorIs(t, err, assert.AnError)
+		assert.False(t, pending)
+	})
+	t.Run("should stop retrying when the transaction is not found after another error", func(t *testing.T) {
+		client := mocks.NewRpcClientBindingMock(t)
+		client.EXPECT().TransactionByHash(test.AnyCtx, common.HexToHash(txHash)).Return(nil, false, assert.AnError).Once()
+		client.EXPECT().TransactionByHash(test.AnyCtx, common.HexToHash(txHash)).Return(nil, false, ethereum.NotFound).Once()
+		rpc := rootstock.NewRskjRpcServer(rootstock.NewRskClient(client), retryParams)
+
+		pending, err := rpc.IsTransactionPending(context.Background(), txHash)
+
+		require.NoError(t, err)
+		assert.False(t, pending)
+	})
+}

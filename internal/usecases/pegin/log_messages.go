@@ -59,12 +59,35 @@ func LogPegInClaimEventUnreadable(depositTxID, txHash string, err error) string 
 	return fmt.Sprintf("PegIn claim of deposit %s in transaction %s was stored as claimed, but its PegInRequested event can't be read, so the user payment outcome is unknown: %v", depositTxID, txHash, err)
 }
 
+func LogPegInResolvePending(rskAddress, depositTxID, txHash string) string {
+	return withLastResolveTx(fmt.Sprintf("PegIn deposit %s for %s has a pending resolve; checking again after the mining wait", depositTxID, rskAddress), txHash)
+}
+
 func LogPegInResolveWaitingForConfirmations(rskAddress, depositTxID string, confirmations, required uint64) string {
 	return fmt.Sprintf("PegIn deposit %s for %s has %d of the %d confirmations the bridge needs to resolve it", depositTxID, rskAddress, confirmations, required)
 }
 
 func LogPegInResolveNotResolvable(rskAddress, depositTxID string, reason error) string {
 	return fmt.Sprintf("PegIn deposit %s for %s can't be resolved yet: %v", depositTxID, rskAddress, reason)
+}
+
+func LogPegInResolveTransactionPending(rskAddress, depositTxID, txHash string) string {
+	return fmt.Sprintf("PegIn deposit %s for %s has its resolve transaction %s still pending after the mining wait, so it is not sent again", depositTxID, rskAddress, txHash)
+}
+
+func LogPegInResolveReceiptWithoutEvent(rskAddress, depositTxID, txHash string, err error) string {
+	return fmt.Sprintf("PegIn deposit %s for %s has a mined resolve transaction %s without a PegInResolved event, so the chain is checked again: %v", depositTxID, rskAddress, txHash, err)
+}
+
+func LogPegInResolveResent(rskAddress, depositTxID, previousTxHash string) string {
+	return withLastResolveTx(fmt.Sprintf("PegIn deposit %s for %s is still unresolved after the mining wait; sending the resolve again", depositTxID, rskAddress), previousTxHash)
+}
+
+func withLastResolveTx(message, txHash string) string {
+	if txHash == "" {
+		return message
+	}
+	return fmt.Sprintf("%s; last resolve transaction: %s", message, txHash)
 }
 
 func LogPegInAlreadyResolved(rskAddress, depositTxID string) string {

@@ -542,6 +542,63 @@ func (_c *RootstockRpcServerMock_GetTransactionReceipt_Call) RunAndReturn(run fu
 	return _c
 }
 
+// IsTransactionPending provides a mock function with given fields: ctx, hash
+func (_m *RootstockRpcServerMock) IsTransactionPending(ctx context.Context, hash string) (bool, error) {
+	ret := _m.Called(ctx, hash)
+
+	if len(ret) == 0 {
+		panic("no return value specified for IsTransactionPending")
+	}
+
+	var r0 bool
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string) (bool, error)); ok {
+		return rf(ctx, hash)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string) bool); ok {
+		r0 = rf(ctx, hash)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string) error); ok {
+		r1 = rf(ctx, hash)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// RootstockRpcServerMock_IsTransactionPending_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'IsTransactionPending'
+type RootstockRpcServerMock_IsTransactionPending_Call struct {
+	*mock.Call
+}
+
+// IsTransactionPending is a helper method to define mock.On call
+//   - ctx context.Context
+//   - hash string
+func (_e *RootstockRpcServerMock_Expecter) IsTransactionPending(ctx interface{}, hash interface{}) *RootstockRpcServerMock_IsTransactionPending_Call {
+	return &RootstockRpcServerMock_IsTransactionPending_Call{Call: _e.mock.On("IsTransactionPending", ctx, hash)}
+}
+
+func (_c *RootstockRpcServerMock_IsTransactionPending_Call) Run(run func(ctx context.Context, hash string)) *RootstockRpcServerMock_IsTransactionPending_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string))
+	})
+	return _c
+}
+
+func (_c *RootstockRpcServerMock_IsTransactionPending_Call) Return(_a0 bool, _a1 error) *RootstockRpcServerMock_IsTransactionPending_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *RootstockRpcServerMock_IsTransactionPending_Call) RunAndReturn(run func(context.Context, string) (bool, error)) *RootstockRpcServerMock_IsTransactionPending_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PeerCount provides a mock function with given fields: ctx
 func (_m *RootstockRpcServerMock) PeerCount(ctx context.Context) (uint64, error) {
 	ret := _m.Called(ctx)
