@@ -76,7 +76,7 @@ func TestPegInResolveWatcher_Shutdown(t *testing.T) {
 	})
 }
 
-func TestPegInResolveWatcher_ResolvesEveryClaimedPegInOnANewBlock(t *testing.T) {
+func TestPegInResolveWatcher_ResolvesEveryClaimedPegInOnNewBlock(t *testing.T) {
 	fixture := newResolveWatcherFixture(t)
 	session := fixture.start(t)
 	fixture.expectHeight(100)
@@ -88,7 +88,7 @@ func TestPegInResolveWatcher_ResolvesEveryClaimedPegInOnANewBlock(t *testing.T) 
 	session.stop()
 }
 
-func TestPegInResolveWatcher_ChecksOnlyWhenANewBlockArrives(t *testing.T) {
+func TestPegInResolveWatcher_ChecksOnlyWhenNewBlockArrives(t *testing.T) {
 	fixture := newResolveWatcherFixture(t)
 	session := fixture.start(t)
 
@@ -111,7 +111,7 @@ func TestPegInResolveWatcher_ChecksOnlyWhenANewBlockArrives(t *testing.T) {
 	session.stop()
 }
 
-func TestPegInResolveWatcher_SkipsTheTickWhenTheHeightCannotBeRead(t *testing.T) {
+func TestPegInResolveWatcher_SkipsTickWhenHeightCannotBeRead(t *testing.T) {
 	fixture := newResolveWatcherFixture(t)
 	session := fixture.start(t)
 	assertLog := test.AssertLogContains(t, fmt.Sprintf(watcher.LogPegInResolveBtcHeightError, assert.AnError))
@@ -123,7 +123,7 @@ func TestPegInResolveWatcher_SkipsTheTickWhenTheHeightCannotBeRead(t *testing.T)
 	session.stop()
 }
 
-func TestPegInResolveWatcher_ListsTheSameBlockAgainWhenTheListingFails(t *testing.T) {
+func TestPegInResolveWatcher_ListsSameBlockAgainWhenListingFails(t *testing.T) {
 	fixture := newResolveWatcherFixture(t)
 	session := fixture.start(t)
 	listErr := usecases.WrapUseCaseError(usecases.GetWatchedPegInClaimsId, assert.AnError)
@@ -141,7 +141,7 @@ func TestPegInResolveWatcher_ListsTheSameBlockAgainWhenTheListingFails(t *testin
 	session.stop()
 }
 
-func TestPegInResolveWatcher_KeepsResolvingTheOtherClaimsWhenOneFails(t *testing.T) {
+func TestPegInResolveWatcher_KeepsResolvingOtherClaimsWhenOneFails(t *testing.T) {
 	fixture := newResolveWatcherFixture(t)
 	session := fixture.start(t)
 	assertLog := test.AssertLogContains(t, watcher.LogPegInResolveError(
@@ -160,7 +160,7 @@ func TestPegInResolveWatcher_KeepsResolvingTheOtherClaimsWhenOneFails(t *testing
 	session.stop()
 }
 
-func TestPegInResolveWatcher_RetriesAFailedResolveOnTheNextBlock(t *testing.T) {
+func TestPegInResolveWatcher_RetriesFailedResolveOnNextBlock(t *testing.T) {
 	fixture := newResolveWatcherFixture(t)
 	session := fixture.start(t)
 	fixture.expectHeight(100)

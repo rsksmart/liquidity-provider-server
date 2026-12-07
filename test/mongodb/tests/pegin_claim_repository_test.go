@@ -147,7 +147,7 @@ func TestPegInClaimRepository_GetReturnsNilForAnUnknownClaim(t *testing.T) {
 	assert.Nil(t, result)
 }
 
-func TestPegInClaimRepository_ListByStateReturnsOnlyTheClaimsInTheStates(t *testing.T) {
+func TestPegInClaimRepository_ListByStateReturnsOnlyClaimsInRequestedStates(t *testing.T) {
 	ctx := context.Background()
 	repository := mongoAdapter.NewPegInClaimMongoRepository(conn)
 	claimed := newIntegrationPegInClaim(ctx, t, rootstock.PegInClaimClaimed)
@@ -164,7 +164,7 @@ func TestPegInClaimRepository_ListByStateReturnsOnlyTheClaimsInTheStates(t *test
 	assert.ElementsMatch(t, []rootstock.PegInClaim{claimed, resolved}, claimsStoredByThisTest(result, stored))
 }
 
-func TestPegInClaimRepository_ListByStateReturnsTheOldestClaimFirst(t *testing.T) {
+func TestPegInClaimRepository_ListByStateReturnsOldestClaimFirst(t *testing.T) {
 	ctx := context.Background()
 	repository := mongoAdapter.NewPegInClaimMongoRepository(conn)
 	newer := newIntegrationPegInClaim(ctx, t, rootstock.PegInClaimClaimed)
