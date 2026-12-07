@@ -60,7 +60,7 @@ func LogPegInClaimEventUnreadable(depositTxID, txHash string, err error) string 
 }
 
 func LogPegInResolvePending(rskAddress, depositTxID, txHash string) string {
-	return fmt.Sprintf("PegIn deposit %s for %s has an unfinished resolve and is checked again once the mining wait since its last update is over; last resolve transaction: %s", depositTxID, rskAddress, txHash)
+	return withLastResolveTx(fmt.Sprintf("PegIn deposit %s for %s has a pending resolve; checking again after the mining wait", depositTxID, rskAddress), txHash)
 }
 
 func LogPegInResolveWaitingForConfirmations(rskAddress, depositTxID string, confirmations, required uint64) string {
@@ -72,7 +72,14 @@ func LogPegInResolveNotResolvable(rskAddress, depositTxID string, reason error) 
 }
 
 func LogPegInResolveResent(rskAddress, depositTxID, previousTxHash string) string {
-	return fmt.Sprintf("PegIn deposit %s for %s is still unresolved on chain after the mining wait of its last resolve, sending it again; last resolve transaction: %s", depositTxID, rskAddress, previousTxHash)
+	return withLastResolveTx(fmt.Sprintf("PegIn deposit %s for %s is still unresolved after the mining wait; sending the resolve again", depositTxID, rskAddress), previousTxHash)
+}
+
+func withLastResolveTx(message, txHash string) string {
+	if txHash == "" {
+		return message
+	}
+	return fmt.Sprintf("%s; last resolve transaction: %s", message, txHash)
 }
 
 func LogPegInAlreadyResolved(rskAddress, depositTxID string) string {

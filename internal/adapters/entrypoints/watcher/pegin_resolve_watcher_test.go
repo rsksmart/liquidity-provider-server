@@ -76,7 +76,7 @@ func TestPegInResolveWatcher_Shutdown(t *testing.T) {
 	})
 }
 
-func TestPegInResolveWatcher_ResolvesEveryClaimedOrResolvingPegInOnANewBlock(t *testing.T) {
+func TestPegInResolveWatcher_ResolvesEveryClaimedOrResolvingPegInOnNewBlock(t *testing.T) {
 	fixture := newResolveWatcherFixture(t)
 	session := fixture.start(t)
 	fixture.expectHeight(100)
