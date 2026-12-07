@@ -19,7 +19,7 @@ The deposit watcher passes every unspent deposit of a watched address to the cla
 | --- | --- | --- |
 | `submitting` with a `tx_hash` | `MINING_WAIT_TIMEOUT` (default 300 seconds) after its last update | Reads the receipt of that transaction. If it holds the `PegInRequested` event, stores `claimed`. Otherwise reads the claim from the contract. |
 | `submitting` without a `tx_hash` | Same | Reads the claim from the contract. |
-| `claimed` | `MINING_WAIT_TIMEOUT` after its last update, while the deposit has at most the bridge's required confirmations minus 2 | Reads the claim from the contract. Nothing changes while this LP still holds it. |
+| `claimed` | `MINING_WAIT_TIMEOUT` after its last update, while the deposit has at most the bridge's required confirmations minus 2 | Reads the claim from the contract. While this LP still holds it, only `call_success` changes, when the contract shows a different payment result. |
 | No stored claim, and the dry run, the gas estimate or the mined transaction says the peg-in was already processed | At once | Reads the claim from the contract. |
 
 Once a `claimed` claim's deposit has the bridge's required confirmations minus 1, the claim check no longer reads it, so it never works on a claim the resolve step may be settling.
@@ -40,6 +40,7 @@ Reading the claim from the contract calls `getPegInClaim(pegInId)` on the PegIn 
 | --- | --- |
 | `PegIn deposit X for Y is stored as claimed, but the contract no longer shows this liquidity provider as its claimer (claim transaction Z); a reorg may have removed the claim` | A reorg removed the claim. The next line says what was stored. |
 | `PegIn deposit X for Y is claimed by this liquidity provider on chain, pegInId Z; stored as claimed without its claim transaction hash` | The result of a claim was lost and is now stored. No action needed. |
+| `PegIn claim of deposit X for Y now stores the user payment result read from the contract: success Z` | The stored payment result was wrong, usually because the claim event couldn't be read. It is fixed now. No action needed. |
 | `PegIn deposit X for Y was claimed by another liquidity provider` | No action needed. |
 | `PegIn deposit X for Y was settled before any liquidity provider claimed it` | No action needed. This LP fronted nothing for it. |
 | `Nobody has claimed PegIn deposit X for Y on chain, but its claim transaction Z is still pending, so it is not sent again; if it stays pending, see docs/PegIn-Claim-Recovery.md` | The LPS waits for its own transaction. If the line repeats for many blocks, see [An earlier claim transaction is still pending](#an-earlier-claim-transaction-is-still-pending). |
@@ -86,10 +87,16 @@ The LPS checks a claim again only while its deposit is an unspent output of a wa
    ```
 
 2. For each one, read the claim from the contract with the `cast call` command above, using its `peg_in_id`.
-3. Stop the LPS, back up MongoDB, and set the state from the [contract answer table](#automatic-repair):
+3. Stop the LPS, back up MongoDB, and set the fields from the [contract answer table](#automatic-repair). For a claim this LP holds, take `call_success` from the second value `cast call` prints, and clear `tx_hash`, since the stored transaction may have reverted:
 
    ```javascript
-   db.peginClaims.updateOne({ rsk_address: "<rsk_address>", deposit_txid: "<deposit_txid>" }, { $set: { state: "claimed", updated_at: new Date() } })
+   db.peginClaims.updateOne({ rsk_address: "<rsk_address>", deposit_txid: "<deposit_txid>" }, { $set: { state: "claimed", call_success: <true or false from the contract>, tx_hash: "", updated_at: new Date() } })
+   ```
+
+   For a peg-in another LP claimed, or one settled before any LP claimed it:
+
+   ```javascript
+   db.peginClaims.updateOne({ rsk_address: "<rsk_address>", deposit_txid: "<deposit_txid>" }, { $set: { state: "race_lost", call_success: false, updated_at: new Date() } })
    ```
 
 4. Start the LPS.

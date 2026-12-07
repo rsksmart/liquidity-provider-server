@@ -293,7 +293,9 @@ func TestClaimPegInUseCase_Run_HandlesTheNextStuckClaimAfterOneWithoutAReceipt(t
 func TestClaimPegInUseCase_Run_LeavesAClaimedClaimThatIsStillThisProviders(t *testing.T) {
 	log.SetLevel(log.DebugLevel)
 	f := newClaimPegInFixtures()
-	f.expectStoredClaim(storedClaim(rootstock.PegInClaimClaimed, claimTxHash, recheckDue()))
+	stored := storedClaim(rootstock.PegInClaimClaimed, claimTxHash, recheckDue())
+	stored.CallSuccess = true
+	f.expectStoredClaim(stored)
 	f.expectDepositDepth(claimBridgeConfirmations - 2)
 	f.expectClaimRecord(claimRecord(claimClaimer, claimRequestBlock), nil)
 	f.expectProviderAddress()
@@ -301,6 +303,38 @@ func TestClaimPegInUseCase_Run_LeavesAClaimedClaimThatIsStillThisProviders(t *te
 
 	require.NoError(t, f.run())
 	assert.True(t, logged())
+	f.assertExpectations(t)
+}
+
+func TestClaimPegInUseCase_Run_RefreshesCallSuccessLostToUnreadableClaimEvent(t *testing.T) {
+	f := newClaimPegInFixtures()
+	stored := storedClaim(rootstock.PegInClaimClaimed, claimTxHash, recheckDue())
+	f.expectStoredClaim(stored)
+	f.expectDepositDepth(claimBridgeConfirmations - 2)
+	f.expectClaimRecord(claimRecord(claimClaimer, claimRequestBlock), nil)
+	f.expectProviderAddress()
+	updated := f.expectUpdate(nil)
+	logged := test.AssertLogContains(t, pegin.LogPegInClaimCallSuccessRefreshed(claimRskAddress, claimDepositTxID, true))
+
+	require.NoError(t, f.run())
+	refreshed := stored
+	refreshed.CallSuccess = true
+	assertUpdatedClaim(t, refreshed, *updated)
+	assert.True(t, logged())
+	f.assertExpectations(t)
+}
+
+func TestClaimPegInUseCase_Run_ReturnsUpdateErrorOfCallSuccessRefresh(t *testing.T) {
+	f := newClaimPegInFixtures()
+	f.expectStoredClaim(storedClaim(rootstock.PegInClaimClaimed, claimTxHash, recheckDue()))
+	f.expectDepositDepth(claimBridgeConfirmations - 2)
+	f.expectClaimRecord(claimRecord(claimClaimer, claimRequestBlock), nil)
+	f.expectProviderAddress()
+	f.expectUpdate(assert.AnError)
+
+	err := f.run()
+	require.ErrorIs(t, err, assert.AnError)
+	require.ErrorContains(t, err, string(usecases.ClaimPegInId))
 	f.assertExpectations(t)
 }
 

@@ -113,8 +113,7 @@ func (useCase *ClaimPegInUseCase) storeOnChainClaim(
 	state := useCase.onChainClaimState(record)
 	if claim.State == rootstock.PegInClaimClaimed {
 		if state == rootstock.PegInClaimClaimed {
-			log.Debug(LogPegInClaimAlreadyStored(claim.RskAddress, claim.DepositTxID, claim.State))
-			return false, nil
+			return false, useCase.refreshCallSuccess(ctx, claim, record)
 		}
 		log.Warn(LogPegInClaimNoLongerOnChain(claim.RskAddress, claim.DepositTxID, claim.TxHash))
 	}
@@ -130,6 +129,24 @@ func (useCase *ClaimPegInUseCase) storeOnChainClaim(
 	}
 	useCase.logOnChainClaim(claim, record, previousTxHash)
 	return state == rootstock.PegInClaimRetryableFailure, nil
+}
+
+func (useCase *ClaimPegInUseCase) refreshCallSuccess(
+	ctx context.Context,
+	claim rootstock.PegInClaim,
+	record blockchain.PegInClaimRecord,
+) error {
+	if claim.CallSuccess == record.Success {
+		log.Debug(LogPegInClaimAlreadyStored(claim.RskAddress, claim.DepositTxID, claim.State))
+		return nil
+	}
+	claim.CallSuccess = record.Success
+	claim.UpdatedAt = time.Now().UTC()
+	if err := useCase.claims.Update(ctx, claim); err != nil {
+		return err
+	}
+	log.Info(LogPegInClaimCallSuccessRefreshed(claim.RskAddress, claim.DepositTxID, claim.CallSuccess))
+	return nil
 }
 
 func (useCase *ClaimPegInUseCase) onChainClaimState(record blockchain.PegInClaimRecord) rootstock.PegInClaimState {
