@@ -98,7 +98,7 @@ func TestPegInResolveWatcher_ResolvesEveryClaimedOrResolvingPegInOnNewBlock(t *t
 	session.stop()
 }
 
-func TestPegInResolveWatcher_ResolvesOnlyWhenANewBlockArrives(t *testing.T) {
+func TestPegInResolveWatcher_ResolvesOnlyWhenNewBlockArrives(t *testing.T) {
 	fixture := newResolveWatcherFixture(t)
 	session := fixture.start(t)
 
@@ -125,7 +125,7 @@ func TestPegInResolveWatcher_ResolvesOnlyWhenANewBlockArrives(t *testing.T) {
 	session.stop()
 }
 
-func TestPegInResolveWatcher_SkipsTheResolvePassWhenTheHeightCannotBeRead(t *testing.T) {
+func TestPegInResolveWatcher_SkipsResolvePassWhenHeightCannotBeRead(t *testing.T) {
 	fixture := newResolveWatcherFixture(t)
 	session := fixture.start(t)
 	assertLog := test.AssertLogContains(t, fmt.Sprintf(watcher.LogPegInResolveBtcHeightError, assert.AnError))
@@ -200,25 +200,22 @@ func TestPegInResolveWatcher_RetriesFailedResolveOnNextBlock(t *testing.T) {
 	session.stop()
 }
 
-func TestPegInResolveWatcher_ChecksTheSameBlockAgainWhenTheRecheckFails(t *testing.T) {
+func TestPegInResolveWatcher_ResolvesNewBlockWhenRecheckFails(t *testing.T) {
 	fixture := newResolveWatcherFixture(t)
 	session := fixture.start(t)
 	recheckErr := usecases.WrapUseCaseError(usecases.RecheckResolvedPegInsId, assert.AnError)
 	assertLog := test.AssertLogContains(t, fmt.Sprintf(watcher.LogPegInResolveRecheckError, recheckErr))
 	fixture.expectRecheck(recheckErr)
-	session.poll()
-	assert.True(t, assertLog())
-
 	fixture.expectHeight(100)
-	fixture.expectRecheck(nil)
 	fixture.expectUnresolved(resolveWatcherFirstClaim)
 	fixture.expectResolve(resolveWatcherFirstClaim, nil)
 	session.poll()
+	assert.True(t, assertLog())
 
 	session.stop()
 }
 
-func TestPegInResolveWatcher_RechecksOnEveryTickWithoutANewBlock(t *testing.T) {
+func TestPegInResolveWatcher_RechecksOnEveryTickWithoutNewBlock(t *testing.T) {
 	fixture := newResolveWatcherFixture(t)
 	session := fixture.start(t)
 	fixture.expectHeight(100)

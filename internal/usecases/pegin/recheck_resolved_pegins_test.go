@@ -85,7 +85,7 @@ func (f *recheckResolvedFixtures) expectUpdate(err error) *rootstock.PegInClaim 
 	return updated
 }
 
-func TestRecheckResolvedPegInsUseCase_Run_LeavesAPegInThatIsStillResolvedOnChain(t *testing.T) {
+func TestRecheckResolvedPegInsUseCase_Run_LeavesPegInStillResolvedOnChain(t *testing.T) {
 	f := newRecheckResolvedFixtures(t)
 	f.expectRecentlyResolved(resolvedPegIn())
 	f.expectDryRunInputs()
@@ -95,7 +95,7 @@ func TestRecheckResolvedPegInsUseCase_Run_LeavesAPegInThatIsStillResolvedOnChain
 	require.NoError(t, f.useCase.Run(context.Background()))
 }
 
-func TestRecheckResolvedPegInsUseCase_Run_LeavesAPegInResolvedWithinTheMiningWait(t *testing.T) {
+func TestRecheckResolvedPegInsUseCase_Run_LeavesPegInResolvedWithinMiningWait(t *testing.T) {
 	f := newRecheckResolvedFixtures(t)
 	recent := resolvedPegIn()
 	recent.UpdatedAt = time.Now().UTC().Add(-(resolveMiningWait - time.Minute))
@@ -105,7 +105,7 @@ func TestRecheckResolvedPegInsUseCase_Run_LeavesAPegInResolvedWithinTheMiningWai
 	require.NoError(t, f.useCase.Run(context.Background()))
 }
 
-func TestRecheckResolvedPegInsUseCase_Run_ChecksAPegInResolvedJustOverTheMiningWaitAgo(t *testing.T) {
+func TestRecheckResolvedPegInsUseCase_Run_ChecksPegInResolvedJustOverMiningWaitAgo(t *testing.T) {
 	f := newRecheckResolvedFixtures(t)
 	resolved := resolvedPegIn()
 	resolved.UpdatedAt = time.Now().UTC().Add(-(resolveMiningWait + time.Minute))
@@ -116,7 +116,7 @@ func TestRecheckResolvedPegInsUseCase_Run_ChecksAPegInResolvedJustOverTheMiningW
 	require.NoError(t, f.useCase.Run(context.Background()))
 }
 
-func TestRecheckResolvedPegInsUseCase_Run_ReopensAPegInThatIsUnresolvedOnChain(t *testing.T) {
+func TestRecheckResolvedPegInsUseCase_Run_ReopensPegInUnresolvedOnChain(t *testing.T) {
 	cases := []struct {
 		name      string
 		dryRunErr error
@@ -142,7 +142,7 @@ func TestRecheckResolvedPegInsUseCase_Run_ReopensAPegInThatIsUnresolvedOnChain(t
 	}
 }
 
-func TestRecheckResolvedPegInsUseCase_Run_LeavesThePegInWhileTheContractIsPaused(t *testing.T) {
+func TestRecheckResolvedPegInsUseCase_Run_LeavesPegInWhileContractIsPaused(t *testing.T) {
 	log.SetLevel(log.DebugLevel)
 	f := newRecheckResolvedFixtures(t)
 	f.expectRecentlyResolved(resolvedPegIn())
@@ -154,7 +154,7 @@ func TestRecheckResolvedPegInsUseCase_Run_LeavesThePegInWhileTheContractIsPaused
 	assert.True(t, logged())
 }
 
-func TestRecheckResolvedPegInsUseCase_Run_LogsAnUnexpectedDryRunError(t *testing.T) {
+func TestRecheckResolvedPegInsUseCase_Run_LogsUnexpectedDryRunError(t *testing.T) {
 	f := newRecheckResolvedFixtures(t)
 	f.expectRecentlyResolved(resolvedPegIn())
 	f.expectDryRunInputs()
@@ -165,7 +165,7 @@ func TestRecheckResolvedPegInsUseCase_Run_LogsAnUnexpectedDryRunError(t *testing
 	assert.True(t, logged())
 }
 
-func TestRecheckResolvedPegInsUseCase_Run_LogsTheUpdateError(t *testing.T) {
+func TestRecheckResolvedPegInsUseCase_Run_LogsUpdateError(t *testing.T) {
 	f := newRecheckResolvedFixtures(t)
 	f.expectRecentlyResolved(resolvedPegIn())
 	f.expectDryRunInputs()
@@ -177,7 +177,7 @@ func TestRecheckResolvedPegInsUseCase_Run_LogsTheUpdateError(t *testing.T) {
 	assert.True(t, logged())
 }
 
-func TestRecheckResolvedPegInsUseCase_Run_KeepsCheckingTheOtherPegInsWhenOneFails(t *testing.T) {
+func TestRecheckResolvedPegInsUseCase_Run_KeepsCheckingOtherPegInsWhenOneFails(t *testing.T) {
 	f := newRecheckResolvedFixtures(t)
 	failing := resolvedPegIn()
 	failing.DepositTxID = recheckOtherDepositTxID
@@ -190,10 +190,11 @@ func TestRecheckResolvedPegInsUseCase_Run_KeepsCheckingTheOtherPegInsWhenOneFail
 
 	require.NoError(t, f.useCase.Run(context.Background()))
 	assert.Equal(t, reopenedPegIn(*updated), *updated)
+	assertClaimUpdatedNow(t, *updated)
 	assert.True(t, logged())
 }
 
-func TestRecheckResolvedPegInsUseCase_Run_ReturnsTheListingError(t *testing.T) {
+func TestRecheckResolvedPegInsUseCase_Run_ReturnsListingError(t *testing.T) {
 	f := newRecheckResolvedFixtures(t)
 	f.claims.EXPECT().ListByStateUpdatedSince(mock.Anything, rootstock.PegInClaimResolved, mock.Anything).Return(nil, assert.AnError).Once()
 

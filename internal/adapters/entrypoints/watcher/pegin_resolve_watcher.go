@@ -72,7 +72,6 @@ func (watcher *PegInResolveWatcher) Shutdown(closeChannel chan<- bool) {
 func (watcher *PegInResolveWatcher) checkClaims(ctx context.Context) {
 	if err := watcher.recheckUseCase.Run(ctx); err != nil {
 		log.Errorf(LogPegInResolveRecheckError, err)
-		return
 	}
 	watcher.resolveOnNewBlock(ctx)
 }

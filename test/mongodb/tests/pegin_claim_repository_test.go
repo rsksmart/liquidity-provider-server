@@ -181,7 +181,7 @@ func TestPegInClaimRepository_ListByStateReturnsOldestClaimFirst(t *testing.T) {
 	assert.Equal(t, []rootstock.PegInClaim{older, newer}, claimsStoredByThisTest(result, stored))
 }
 
-func TestPegInClaimRepository_ListByStateUpdatedSinceReturnsOnlyRecentClaimsInTheState(t *testing.T) {
+func TestPegInClaimRepository_ListByStateUpdatedSinceReturnsOnlyRecentClaimsInState(t *testing.T) {
 	ctx := context.Background()
 	repository := mongoAdapter.NewPegInClaimMongoRepository(conn)
 	recent := newIntegrationPegInClaim(ctx, t, rootstock.PegInClaimResolved)
@@ -199,7 +199,7 @@ func TestPegInClaimRepository_ListByStateUpdatedSinceReturnsOnlyRecentClaimsInTh
 	assert.Equal(t, []rootstock.PegInClaim{recent}, claimsStoredByThisTest(result, stored))
 }
 
-func TestPegInClaimRepository_ListByStateUpdatedSinceIncludesAClaimUpdatedExactlyAtTheTime(t *testing.T) {
+func TestPegInClaimRepository_ListByStateUpdatedSinceIncludesClaimUpdatedExactlyAtTime(t *testing.T) {
 	ctx := context.Background()
 	repository := mongoAdapter.NewPegInClaimMongoRepository(conn)
 	claim := newIntegrationPegInClaim(ctx, t, rootstock.PegInClaimResolved)
