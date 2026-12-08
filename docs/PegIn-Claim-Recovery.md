@@ -73,7 +73,12 @@ The LPS doesn't send a new claim while its earlier claim transaction is pending:
    ```
 
 2. Replace the stuck transaction with one that has the same nonce and a higher gas price, or cancel it with a zero-value transfer from the LP account to itself with that nonce.
-3. No further action is needed. Once the stored transaction is no longer pending, the LPS reads the contract on the next BTC block: it stores `claimed` if the replacement claimed the peg-in, or sends a new claim after a dry run if the transaction was cancelled.
+3. Once the stored transaction is no longer pending, the LPS reads the contract on the next BTC block. If the transaction was cancelled, it sends a new claim after a dry run. If the replacement claimed the peg-in, a `submitting` claim is stored as `claimed` with the replacement's hash, and no further action is needed.
+4. If the claim was already `claimed` (a reorg put its transaction back in the mempool) and the replacement claimed the peg-in again, the LPS keeps the old `tx_hash`, but the resolve step reads it. Stop the LPS, back up MongoDB, set `tx_hash` to the replacement's hash, and start the LPS:
+
+   ```javascript
+   db.peginClaims.updateOne({ rsk_address: "<rsk_address>", deposit_txid: "<deposit_txid>" }, { $set: { tx_hash: "<replacement transaction hash>", updated_at: new Date() } })
+   ```
 
 ### A stuck claim whose deposit is no longer listed
 
