@@ -42,6 +42,7 @@ var (
 	UnableToGetConfirmationsError  = errors.New("bridge unable to get the deposit confirmations")
 	IncorrectFrontingError         = errors.New("fronted value does not match the contract")
 	BridgeRejectedPegInError       = errors.New("bridge rejected the pegin")
+	PegInRequestNotFoundError      = errors.New("pegin request event not found")
 )
 
 type RequestPegInParams struct {
@@ -153,6 +154,7 @@ type PeginContract interface {
 	PegInResolvedEvent(receipt TransactionReceipt) (PegInResolvedEvent, error)
 	GetPegInResolvedEvents(ctx context.Context, pegInID string, fromBlock, toBlock uint64) ([]PegInResolvedEvent, error)
 	GetPegInClaim(pegInID string) (PegInClaimRecord, error)
+	GetPegInRequestTxHash(ctx context.Context, pegInID, claimer string, block uint64) (string, error)
 }
 
 type PegoutContract interface {

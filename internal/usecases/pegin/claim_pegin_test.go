@@ -382,9 +382,10 @@ func TestClaimPegInUseCase_Run_SkipsADepositWithAStoredClaim(t *testing.T) {
 			f := newClaimPegInFixtures()
 			stored := rootstock.PegInClaim{RskAddress: claimRskAddress, DepositTxID: claimDepositTxID, State: state, UpdatedAt: time.Now().UTC()}
 			f.claims.EXPECT().Get(mock.Anything, claimRskAddress, claimDepositTxID).Return(&stored, nil).Once()
-			defer test.AssertLogContains(t, pegin.LogPegInClaimAlreadyStored(claimRskAddress, claimDepositTxID, state))()
+			logged := test.AssertLogContains(t, pegin.LogPegInClaimAlreadyStored(claimRskAddress, claimDepositTxID, state))
 
 			require.NoError(t, f.run())
+			assert.True(t, logged())
 			f.btcRpc.AssertNotCalled(t, "GetTransactionInfo", claimDepositTxID)
 			f.claims.AssertExpectations(t)
 		})
@@ -658,9 +659,10 @@ func TestClaimPegInUseCase_Run_RecordsARaceLostInTheDryRun(t *testing.T) {
 	f.expectClaimRecord(claimRecord(claimOtherProvider, claimRequestBlock), nil)
 	f.expectProviderAddress()
 	added := f.expectAdd(nil)
-	defer test.AssertLogContains(t, pegin.LogPegInClaimRaceLost(claimRskAddress, claimDepositTxID))()
+	logged := test.AssertLogContains(t, pegin.LogPegInClaimRaceLost(claimRskAddress, claimDepositTxID))
 
 	require.NoError(t, f.run())
+	assert.True(t, logged())
 	assert.Equal(t, expectedClaim(rootstock.PegInClaimRaceLost, *added), *added)
 	f.pegIn.AssertNotCalled(t, "EstimateRequestPegInGas", mock.Anything, mock.Anything)
 	f.pegIn.AssertNotCalled(t, "RequestPegIn", mock.Anything, mock.Anything)
@@ -929,9 +931,10 @@ func TestClaimPegInUseCase_Run_RecordsARaceLostAtMining(t *testing.T) {
 	f.expectClaimRecord(claimRecord(claimOtherProvider, claimRequestBlock), nil)
 	f.expectProviderAddress()
 	updated := f.expectUpdate(nil)
-	defer test.AssertLogContains(t, pegin.LogPegInClaimRaceLost(claimRskAddress, claimDepositTxID))()
+	logged := test.AssertLogContains(t, pegin.LogPegInClaimRaceLost(claimRskAddress, claimDepositTxID))
 
 	require.NoError(t, f.run())
+	assert.True(t, logged())
 	raceLost := expectedClaim(rootstock.PegInClaimRaceLost, *updated)
 	raceLost.TxHash = claimTxHash
 	assert.Equal(t, raceLost, *updated)

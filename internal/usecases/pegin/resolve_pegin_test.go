@@ -366,6 +366,36 @@ func TestResolvePegInUseCase_Run_StoresSettlementWhenDryRunReportsAlreadyProcess
 	f.assertExpectations(t)
 }
 
+func TestResolvePegInUseCase_Run_StoresSettlementOfClaimRecoveredFromContract(t *testing.T) {
+	recheck := newClaimPegInFixtures()
+	recheck.expectStoredClaim(storedClaim(rootstock.PegInClaimSubmitting, "", recheckDue()))
+	recheck.expectClaimRecord(claimRecord(claimClaimer, claimRequestBlock), nil)
+	recheck.expectProviderAddress()
+	recheck.expectRequestTxHash(claimRequestTxHash, nil)
+	recovered := recheck.expectUpdate(nil)
+	require.NoError(t, recheck.run())
+
+	f := newResolvePegInFixtures()
+	f.expectResolveInputs()
+	f.expectDryRun(blockchain.PegInAlreadyProcessedError)
+	f.rskRpc.EXPECT().GetTransactionReceipt(mock.Anything, claimRequestTxHash).Return(blockchain.TransactionReceipt{
+		TransactionHash: claimRequestTxHash,
+		BlockNumber:     claimRequestBlock,
+		From:            strings.ToLower(claimClaimer),
+	}, nil).Once()
+	f.expectRskHeight(claimRequestBlock + 10)
+	f.expectResolvedEvents(claimRequestBlock, claimRequestBlock+10, resolvedEvents(resolvedEvent(claimPegInID)))
+	resolved := f.expectUpdate(nil)
+
+	require.NoError(t, f.useCase.Run(context.Background(), *recovered))
+	assert.Equal(t, rootstock.PegInClaimResolved, resolved.State)
+	assert.Equal(t, claimRequestTxHash, resolved.TxHash)
+	assert.Equal(t, resolveTxHash, resolved.ResolveTxHash)
+	assert.Equal(t, resolveClaimerPayout(), resolved.ClaimerPayout)
+	recheck.assertExpectations(t)
+	f.assertExpectations(t)
+}
+
 func TestResolvePegInUseCase_Run_SearchesSettlementPageByPage(t *testing.T) {
 	f := newResolvePegInFixtures()
 	f.expectResolveInputs()

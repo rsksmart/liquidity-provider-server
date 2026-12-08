@@ -358,6 +358,27 @@ func (peginContract *peginContractImpl) GetPegInClaim(pegInID string) (blockchai
 	}, nil
 }
 
+func (peginContract *peginContractImpl) GetPegInRequestTxHash(
+	ctx context.Context,
+	pegInID, claimer string,
+	block uint64,
+) (string, error) {
+	requestedId := peginContract.abis.PegInCommitFirst.Events[commitFirst.PeginCommitFirstContractPegInRequestedEventName].ID
+	logs, err := peginContract.client.FilterLogs(ctx, ethereum.FilterQuery{
+		FromBlock: new(big.Int).SetUint64(block),
+		ToBlock:   new(big.Int).SetUint64(block),
+		Addresses: []common.Address{common.HexToAddress(peginContract.address)},
+		Topics:    [][]common.Hash{{requestedId}, {common.HexToHash(pegInID)}, {common.BytesToHash(common.HexToAddress(claimer).Bytes())}},
+	})
+	if err != nil {
+		return "", fmt.Errorf("request event of pegin %s: %w", pegInID, err)
+	}
+	if len(logs) == 0 {
+		return "", fmt.Errorf("%w: pegin %s by %s in block %d", blockchain.PegInRequestNotFoundError, pegInID, claimer, block)
+	}
+	return logs[0].TxHash.String(), nil
+}
+
 func (peginContract *peginContractImpl) packRequestPegIn(params blockchain.RequestPegInParams) ([]byte, error) {
 	var rskAddress common.Address
 	if err := ParseAddress(&rskAddress, params.RskAddress); err != nil {

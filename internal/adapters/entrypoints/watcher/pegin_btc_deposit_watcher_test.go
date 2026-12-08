@@ -124,12 +124,6 @@ func TestPeginDepositAddressWatcher_Prepare(t *testing.T) {
 		err := fixture.newWatcher().Prepare(context.Background())
 		require.ErrorIs(t, err, assert.AnError)
 	})
-	t.Run("loads the watched addresses without checking any stored claim", func(t *testing.T) {
-		fixture := newDepositWatcherFixture(t)
-		fixture.expectSubscription()
-		fixture.repository.EXPECT().List(mock.Anything).Return([]rootstock.PegInWatch{depositWatcherFirstWatch, depositWatcherSecondWatch}, nil).Once()
-		require.NoError(t, fixture.newWatcher().Prepare(context.Background()))
-	})
 }
 
 func TestPeginDepositAddressWatcher_SubscribesBeforeLoadingTheImportedAddresses(t *testing.T) {

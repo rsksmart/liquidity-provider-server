@@ -16,56 +16,15 @@ var PegInClaimRecheckError = errors.New("the stored PegIn claim could not be che
 
 const pegInClaimRecheckConfirmationGap = 2
 
-func (useCase *ClaimPegInUseCase) recheckStoredClaim(ctx context.Context, stored rootstock.PegInClaim) (createdAt time.Time, err error) {
+func (useCase *ClaimPegInUseCase) recheckStoredClaim(ctx context.Context, stored rootstock.PegInClaim) (sendAgain bool, err error) {
 	if time.Since(stored.UpdatedAt) < useCase.miningWait {
 		log.Debug(LogPegInClaimAlreadyStored(stored.RskAddress, stored.DepositTxID, stored.State))
-		return time.Time{}, errPegInClaimSkipped
+		return false, nil
 	}
-	var sendAgain bool
 	if stored.State == rootstock.PegInClaimClaimed {
-		sendAgain, err = useCase.recheckClaimedClaim(ctx, stored)
-	} else {
-		sendAgain, err = useCase.recheckSubmittingClaim(ctx, stored)
-	}
-	if err != nil {
-		return time.Time{}, err
-	}
-	if !sendAgain {
-		return time.Time{}, errPegInClaimSkipped
-	}
-	return stored.CreatedAt, nil
-}
-
-func (useCase *ClaimPegInUseCase) recheckSubmittingClaim(ctx context.Context, stored rootstock.PegInClaim) (sendAgain bool, err error) {
-	if stored.TxHash != "" {
-		claimed, receiptErr := useCase.claimedByReceipt(ctx, stored)
-		if claimed || receiptErr != nil {
-			return false, receiptErr
-		}
+		return useCase.recheckClaimedClaim(ctx, stored)
 	}
 	return useCase.recheckOnChainClaim(ctx, stored)
-}
-
-func (useCase *ClaimPegInUseCase) claimedByReceipt(ctx context.Context, stored rootstock.PegInClaim) (claimed bool, err error) {
-	receipt, err := useCase.rpc.Rsk.FindTransactionReceipt(ctx, stored.TxHash)
-	if errors.Is(err, blockchain.ReceiptNotFoundError) {
-		return false, nil
-	} else if err != nil {
-		return false, fmt.Errorf("%w: %w", PegInClaimRecheckError, err)
-	}
-	event, eventErr := useCase.contracts.PegIn.PegInRequestedEvent(receipt)
-	if eventErr != nil {
-		log.Debug(LogPegInClaimReceiptWithoutEvent(stored.RskAddress, stored.DepositTxID, stored.TxHash, eventErr))
-		return false, nil
-	}
-	stored.State = rootstock.PegInClaimClaimed
-	stored.CallSuccess = event.CallSuccess
-	stored.UpdatedAt = time.Now().UTC()
-	if err = useCase.claims.Update(ctx, stored); err != nil {
-		return false, err
-	}
-	useCase.logClaimed(stored, event, nil)
-	return true, nil
 }
 
 func (useCase *ClaimPegInUseCase) recheckClaimedClaim(ctx context.Context, stored rootstock.PegInClaim) (sendAgain bool, err error) {
@@ -120,10 +79,10 @@ func (useCase *ClaimPegInUseCase) storeOnChainClaim(
 	previousTxHash := claim.TxHash
 	claim.State = state
 	claim.CallSuccess = state == rootstock.PegInClaimClaimed && record.Success
-	claim.UpdatedAt = time.Now().UTC()
-	if state != rootstock.PegInClaimRaceLost {
-		claim.TxHash = ""
+	if claim.TxHash, err = useCase.onChainClaimTxHash(ctx, claim, record); err != nil {
+		return false, fmt.Errorf("%w: %w", PegInClaimRecheckError, err)
 	}
+	claim.UpdatedAt = time.Now().UTC()
 	if err = useCase.claims.Update(ctx, claim); err != nil {
 		return false, err
 	}
@@ -160,10 +119,25 @@ func (useCase *ClaimPegInUseCase) onChainClaimState(record blockchain.PegInClaim
 	}
 }
 
+func (useCase *ClaimPegInUseCase) onChainClaimTxHash(
+	ctx context.Context,
+	claim rootstock.PegInClaim,
+	record blockchain.PegInClaimRecord,
+) (string, error) {
+	switch claim.State {
+	case rootstock.PegInClaimClaimed:
+		return useCase.contracts.PegIn.GetPegInRequestTxHash(ctx, claim.PegInID, record.Claimer, record.RequestBlock)
+	case rootstock.PegInClaimRaceLost:
+		return claim.TxHash, nil
+	default:
+		return "", nil
+	}
+}
+
 func (useCase *ClaimPegInUseCase) logOnChainClaim(claim rootstock.PegInClaim, record blockchain.PegInClaimRecord, previousTxHash string) {
 	switch {
 	case claim.State == rootstock.PegInClaimClaimed:
-		log.Info(LogPegInClaimFoundOnChain(claim.RskAddress, claim.DepositTxID, claim.PegInID))
+		log.Info(LogPegInClaimFoundOnChain(claim.RskAddress, claim.DepositTxID, claim.TxHash, claim.PegInID))
 	case record.RequestBlock != 0:
 		log.Info(LogPegInClaimRaceLost(claim.RskAddress, claim.DepositTxID))
 	case record.Claimer != "":
