@@ -1,6 +1,9 @@
 package pegin_test
 
 import (
+	"bytes"
+	"context"
+	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
 	geth "github.com/ethereum/go-ethereum/core/types"
 	"github.com/rsksmart/liquidity-provider-server/internal/adapters/dataproviders/rootstock"
@@ -30,7 +33,9 @@ func TestPeginContractImpl_Withdraw(t *testing.T) {
 		txData := peginBinding.PackWithdraw(withdrawAmount.AsBigInt())
 		contractMock.Caller.EXPECT().CallContract(
 			mock.Anything,
-			rootstocktest.MatchCallData(txData),
+			mock.MatchedBy(func(msg ethereum.CallMsg) bool {
+				return msg.From == rootstocktest.ParsedAddress && bytes.Equal(msg.Data, txData)
+			}),
 			mock.Anything,
 		).Return(nil, nil).Once()
 		contractMock.Transactor.EXPECT().SendTransaction(
@@ -99,4 +104,36 @@ func TestPeginContractImpl_Withdraw_ErrorHandling(t *testing.T) {
 		contractMock.Caller.AssertExpectations(t)
 		contractMock.Transactor.AssertExpectations(t)
 	})
+}
+
+func TestPeginContractImpl_Withdraw_SendsOnceWhenTransactionIsNotMinedInTime(t *testing.T) {
+	contractMock := rootstocktest.NewBoundContractMock()
+	signerMock := &mocks.TransactionSignerMock{}
+	mockClient := &mocks.RpcClientBindingMock{}
+	peginBinding := bindings.NewPeginContract()
+	retryParams := rootstock.RetryParams{Retries: 3, Sleep: 0}
+	peginContract := rootstock.NewPeginContractImpl(rootstock.NewRskClient(mockClient), test.AnyAddress, contractMock.Contract, signerMock, retryParams, time.Duration(1), peginBinding, commitFirstBindings.NewPeginCommitFirstContract(), rootstocktest.Abis)
+	withdrawAmount := entities.NewWei(5000000000000000000)
+	txData := peginBinding.PackWithdraw(withdrawAmount.AsBigInt())
+	contractMock.Caller.EXPECT().CallContract(mock.Anything, rootstocktest.MatchCallData(txData), mock.Anything).Return(nil, nil).Once()
+	contractMock.Caller.EXPECT().CodeAt(mock.Anything, mock.Anything, mock.Anything).Return([]byte{1}, nil).Once()
+	contractMock.Transactor.EXPECT().SendTransaction(
+		mock.Anything,
+		rootstocktest.MatchTransaction(contractMock.Transactor, common.HexToAddress(test.AnyRskAddress), 0, big.NewInt(0), txData),
+	).Return(nil).Once()
+	contractMock.Transactor.EXPECT().PendingCodeAt(mock.Anything, mock.Anything).Return([]byte{1}, nil).Once()
+	contractMock.Transactor.EXPECT().EstimateGas(mock.Anything, mock.Anything).Return(uint64(1), nil).Once()
+	signerMock.On("Address").Return(rootstocktest.ParsedAddress)
+	signerMock.EXPECT().Sign(mock.Anything, mock.Anything).RunAndReturn(func(addr common.Address, tx *geth.Transaction) (*geth.Transaction, error) {
+		return tx, nil
+	}).Once()
+	mockClient.EXPECT().TransactionReceipt(mock.Anything, mock.Anything).Return(nil, ethereum.NotFound).Once()
+
+	err := peginContract.Withdraw(withdrawAmount)
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	contractMock.Caller.AssertExpectations(t)
+	contractMock.Transactor.AssertExpectations(t)
+	signerMock.AssertExpectations(t)
+	mockClient.AssertExpectations(t)
 }
