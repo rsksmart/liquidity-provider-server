@@ -183,6 +183,121 @@ func (_c *PeginContractMock_GetBalance_Call) RunAndReturn(run func(string) (*ent
 	return _c
 }
 
+// GetPegInClaim provides a mock function with given fields: pegInID
+func (_m *PeginContractMock) GetPegInClaim(pegInID string) (blockchain.PegInClaimRecord, error) {
+	ret := _m.Called(pegInID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetPegInClaim")
+	}
+
+	var r0 blockchain.PegInClaimRecord
+	var r1 error
+	if rf, ok := ret.Get(0).(func(string) (blockchain.PegInClaimRecord, error)); ok {
+		return rf(pegInID)
+	}
+	if rf, ok := ret.Get(0).(func(string) blockchain.PegInClaimRecord); ok {
+		r0 = rf(pegInID)
+	} else {
+		r0 = ret.Get(0).(blockchain.PegInClaimRecord)
+	}
+
+	if rf, ok := ret.Get(1).(func(string) error); ok {
+		r1 = rf(pegInID)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// PeginContractMock_GetPegInClaim_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetPegInClaim'
+type PeginContractMock_GetPegInClaim_Call struct {
+	*mock.Call
+}
+
+// GetPegInClaim is a helper method to define mock.On call
+//   - pegInID string
+func (_e *PeginContractMock_Expecter) GetPegInClaim(pegInID interface{}) *PeginContractMock_GetPegInClaim_Call {
+	return &PeginContractMock_GetPegInClaim_Call{Call: _e.mock.On("GetPegInClaim", pegInID)}
+}
+
+func (_c *PeginContractMock_GetPegInClaim_Call) Run(run func(pegInID string)) *PeginContractMock_GetPegInClaim_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(string))
+	})
+	return _c
+}
+
+func (_c *PeginContractMock_GetPegInClaim_Call) Return(_a0 blockchain.PegInClaimRecord, _a1 error) *PeginContractMock_GetPegInClaim_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *PeginContractMock_GetPegInClaim_Call) RunAndReturn(run func(string) (blockchain.PegInClaimRecord, error)) *PeginContractMock_GetPegInClaim_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetPegInRequestTxHash provides a mock function with given fields: ctx, pegInID, claimer, block
+func (_m *PeginContractMock) GetPegInRequestTxHash(ctx context.Context, pegInID string, claimer string, block uint64) (string, error) {
+	ret := _m.Called(ctx, pegInID, claimer, block)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetPegInRequestTxHash")
+	}
+
+	var r0 string
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, uint64) (string, error)); ok {
+		return rf(ctx, pegInID, claimer, block)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, string, uint64) string); ok {
+		r0 = rf(ctx, pegInID, claimer, block)
+	} else {
+		r0 = ret.Get(0).(string)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, string, uint64) error); ok {
+		r1 = rf(ctx, pegInID, claimer, block)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// PeginContractMock_GetPegInRequestTxHash_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetPegInRequestTxHash'
+type PeginContractMock_GetPegInRequestTxHash_Call struct {
+	*mock.Call
+}
+
+// GetPegInRequestTxHash is a helper method to define mock.On call
+//   - ctx context.Context
+//   - pegInID string
+//   - claimer string
+//   - block uint64
+func (_e *PeginContractMock_Expecter) GetPegInRequestTxHash(ctx interface{}, pegInID interface{}, claimer interface{}, block interface{}) *PeginContractMock_GetPegInRequestTxHash_Call {
+	return &PeginContractMock_GetPegInRequestTxHash_Call{Call: _e.mock.On("GetPegInRequestTxHash", ctx, pegInID, claimer, block)}
+}
+
+func (_c *PeginContractMock_GetPegInRequestTxHash_Call) Run(run func(ctx context.Context, pegInID string, claimer string, block uint64)) *PeginContractMock_GetPegInRequestTxHash_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].(string), args[3].(uint64))
+	})
+	return _c
+}
+
+func (_c *PeginContractMock_GetPegInRequestTxHash_Call) Return(_a0 string, _a1 error) *PeginContractMock_GetPegInRequestTxHash_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *PeginContractMock_GetPegInRequestTxHash_Call) RunAndReturn(run func(context.Context, string, string, uint64) (string, error)) *PeginContractMock_GetPegInRequestTxHash_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetPegInResolvedEvents provides a mock function with given fields: ctx, pegInID, fromBlock, toBlock
 func (_m *PeginContractMock) GetPegInResolvedEvents(ctx context.Context, pegInID string, fromBlock uint64, toBlock uint64) ([]blockchain.PegInResolvedEvent, error) {
 	ret := _m.Called(ctx, pegInID, fromBlock, toBlock)

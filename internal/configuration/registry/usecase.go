@@ -153,6 +153,7 @@ func NewUseCaseRegistry(
 			mutexes.RskWalletMutex(),
 			pegInBelowMinimumRetryInterval,
 			lpRegistry.LiquidityProvider,
+			timeouts.MiningWait.Seconds(),
 		),
 		getWatchedPegInClaimsUseCase: watcher.NewGetWatchedPegInClaimsUseCase(
 			databaseRegistry.PegInClaimRepository,

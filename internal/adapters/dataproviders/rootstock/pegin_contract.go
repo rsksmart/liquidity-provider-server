@@ -328,6 +328,57 @@ func checkPegInEventDataSize(eventName, txHash string, data []byte, dataSize int
 	return fmt.Errorf("%s event in transaction %s has %d data bytes, expected %d", eventName, txHash, len(data), dataSize)
 }
 
+func (peginContract *peginContractImpl) GetPegInClaim(pegInID string) (blockchain.PegInClaimRecord, error) {
+	id, err := blockchain.DecodeStringTrimPrefix(pegInID)
+	if err != nil {
+		return blockchain.PegInClaimRecord{}, err
+	}
+	if len(id) != common.HashLength {
+		return blockchain.PegInClaimRecord{}, fmt.Errorf("pegInId %s has %d bytes, expected %d", pegInID, len(id), common.HashLength)
+	}
+	callData := peginContract.commitFirst.PackGetPegInClaim([common.HashLength]byte(id))
+	claim, err := rskRetry(peginContract.retryParams.Retries, peginContract.retryParams.Sleep,
+		func() (commitFirst.IPegInCommitFirstPegInClaim, error) {
+			return bind.Call(peginContract.contract, &bind.CallOpts{}, callData, peginContract.commitFirst.UnpackGetPegInClaim)
+		})
+	if err != nil {
+		return blockchain.PegInClaimRecord{}, fmt.Errorf("get pegin claim error: %w", err)
+	}
+	claimer := ""
+	if claim.Claimer != (common.Address{}) {
+		claimer = claim.Claimer.String()
+	}
+	return blockchain.PegInClaimRecord{
+		Claimer:       claimer,
+		Success:       claim.Success,
+		FrontedAmount: entities.NewBigWei(claim.FrontedAmount),
+		FeeAtClaim:    entities.NewBigWei(claim.FeeAtClaim),
+		GasFeeAtClaim: entities.NewBigWei(claim.GasFeeAtClaim),
+		RequestBlock:  claim.RequestBlock.Uint64(),
+	}, nil
+}
+
+func (peginContract *peginContractImpl) GetPegInRequestTxHash(
+	ctx context.Context,
+	pegInID, claimer string,
+	block uint64,
+) (string, error) {
+	requestedId := peginContract.abis.PegInCommitFirst.Events[commitFirst.PeginCommitFirstContractPegInRequestedEventName].ID
+	logs, err := peginContract.client.FilterLogs(ctx, ethereum.FilterQuery{
+		FromBlock: new(big.Int).SetUint64(block),
+		ToBlock:   new(big.Int).SetUint64(block),
+		Addresses: []common.Address{common.HexToAddress(peginContract.address)},
+		Topics:    [][]common.Hash{{requestedId}, {common.HexToHash(pegInID)}, {common.BytesToHash(common.HexToAddress(claimer).Bytes())}},
+	})
+	if err != nil {
+		return "", fmt.Errorf("request event of pegin %s: %w", pegInID, err)
+	}
+	if len(logs) == 0 {
+		return "", fmt.Errorf("%w: pegin %s by %s in block %d", blockchain.PegInRequestNotFoundError, pegInID, claimer, block)
+	}
+	return logs[0].TxHash.String(), nil
+}
+
 func (peginContract *peginContractImpl) packRequestPegIn(params blockchain.RequestPegInParams) ([]byte, error) {
 	var rskAddress common.Address
 	if err := ParseAddress(&rskAddress, params.RskAddress); err != nil {

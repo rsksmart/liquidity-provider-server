@@ -48,6 +48,7 @@ type ClaimPegInUseCase struct {
 	belowMinimumRetryAt       map[pegInDeposit]time.Time
 	belowMinimumMutex         sync.Mutex
 	provider                  liquidity_provider.LiquidityProvider
+	miningWait                time.Duration
 }
 
 func NewClaimPegInUseCase(
@@ -60,6 +61,7 @@ func NewClaimPegInUseCase(
 	rskWalletMutex sync.Locker,
 	belowMinimumRetryInterval time.Duration,
 	provider liquidity_provider.LiquidityProvider,
+	miningWait time.Duration,
 ) *ClaimPegInUseCase {
 	return &ClaimPegInUseCase{
 		claims:                    claims,
@@ -72,6 +74,7 @@ func NewClaimPegInUseCase(
 		belowMinimumRetryInterval: belowMinimumRetryInterval,
 		belowMinimumRetryAt:       make(map[pegInDeposit]time.Time),
 		provider:                  provider,
+		miningWait:                miningWait,
 	}
 }
 
@@ -115,7 +118,7 @@ func (useCase *ClaimPegInUseCase) Run(ctx context.Context, watch rootstock.PegIn
 	if errors.Is(err, errPegInClaimBelowMinimum) {
 		useCase.scheduleBelowMinimumRecheck(watch.RskAddress, depositTxID)
 	} else if errors.Is(err, blockchain.PegInAlreadyProcessedError) {
-		err = useCase.addRaceLostClaim(ctx, request)
+		err = useCase.addOnChainClaim(ctx, request)
 	} else if err == nil {
 		err = useCase.submitClaim(ctx, request)
 	}
@@ -152,11 +155,14 @@ func (useCase *ClaimPegInUseCase) prepareClaim(
 	watch rootstock.PegInWatch,
 	depositTxID string,
 ) (pegInClaimRequest, error) {
-	request := pegInClaimRequest{watch: watch, depositTxID: depositTxID}
-	var err error
-	if request.createdAt, err = useCase.claimCreatedAt(ctx, watch.RskAddress, depositTxID); err != nil {
+	send, createdAt, err := useCase.shouldSendClaim(ctx, watch.RskAddress, depositTxID)
+	if err != nil {
 		return pegInClaimRequest{}, err
 	}
+	if !send {
+		return pegInClaimRequest{}, errPegInClaimSkipped
+	}
+	request := pegInClaimRequest{watch: watch, depositTxID: depositTxID, createdAt: createdAt}
 	amount, err := useCase.confirmedDepositAmount(watch, depositTxID)
 	if err != nil {
 		return pegInClaimRequest{}, err
@@ -180,22 +186,27 @@ func (useCase *ClaimPegInUseCase) prepareClaim(
 	return request, useCase.dryRun(request)
 }
 
-func (useCase *ClaimPegInUseCase) claimCreatedAt(
+func (useCase *ClaimPegInUseCase) shouldSendClaim(
 	ctx context.Context,
 	rskAddress, depositTxID string,
-) (createdAt time.Time, err error) {
+) (send bool, createdAt time.Time, err error) {
 	stored, err := useCase.claims.Get(ctx, rskAddress, depositTxID)
 	if err != nil {
-		return time.Time{}, err
+		return false, time.Time{}, err
 	}
 	if stored == nil {
-		return time.Now().UTC(), nil
+		return true, time.Now().UTC(), nil
 	}
-	if stored.State == rootstock.PegInClaimRetryableFailure {
-		return stored.CreatedAt, nil
+	switch stored.State {
+	case rootstock.PegInClaimRetryableFailure:
+		return true, stored.CreatedAt, nil
+	case rootstock.PegInClaimSubmitting, rootstock.PegInClaimClaimed:
+		send, err = useCase.recheckStoredClaim(ctx, *stored)
+		return send, stored.CreatedAt, err
+	default:
+		log.Debug(LogPegInClaimAlreadyStored(rskAddress, depositTxID, stored.State))
+		return false, time.Time{}, nil
 	}
-	log.Debug(LogPegInClaimAlreadyStored(rskAddress, depositTxID, stored.State))
-	return time.Time{}, errPegInClaimSkipped
 }
 
 func (useCase *ClaimPegInUseCase) confirmedDepositAmount(watch rootstock.PegInWatch, depositTxID string) (*entities.Wei, error) {
@@ -322,13 +333,24 @@ func (useCase *ClaimPegInUseCase) dryRun(request pegInClaimRequest) error {
 	return err
 }
 
-func (useCase *ClaimPegInUseCase) addRaceLostClaim(ctx context.Context, request pegInClaimRequest) error {
-	log.Info(LogPegInClaimRaceLost(request.watch.RskAddress, request.depositTxID))
-	err := useCase.claims.Add(ctx, request.newClaim(rootstock.PegInClaimRaceLost))
+func (useCase *ClaimPegInUseCase) addOnChainClaim(ctx context.Context, request pegInClaimRequest) error {
+	record, err := useCase.contracts.PegIn.GetPegInClaim(request.pegInID)
+	if err != nil {
+		return err
+	}
+	claim := request.newClaim(useCase.onChainClaimState(record))
+	claim.CallSuccess = claim.State == rootstock.PegInClaimClaimed && record.Success
+	if claim.TxHash, err = useCase.onChainClaimTxHash(ctx, claim, record); err != nil {
+		return err
+	}
+	err = useCase.claims.Add(ctx, claim)
 	if errors.Is(err, rootstock.PegInClaimExistsError) {
 		return nil
+	} else if err != nil {
+		return err
 	}
-	return err
+	useCase.logOnChainClaim(claim, record, "")
+	return nil
 }
 
 func (useCase *ClaimPegInUseCase) submitClaim(ctx context.Context, request pegInClaimRequest) error {
@@ -337,7 +359,7 @@ func (useCase *ClaimPegInUseCase) submitClaim(ctx context.Context, request pegIn
 
 	gas, err := useCase.estimateClaimGas(ctx, request)
 	if errors.Is(err, blockchain.PegInAlreadyProcessedError) {
-		return useCase.addRaceLostClaim(ctx, request)
+		return useCase.addOnChainClaim(ctx, request)
 	} else if err != nil {
 		return err
 	}
@@ -440,6 +462,9 @@ func (useCase *ClaimPegInUseCase) updateSentClaim(
 ) error {
 	claim.TxHash = receipt.TransactionHash
 	claim.UpdatedAt = time.Now().UTC()
+	if errors.Is(sendErr, blockchain.PegInAlreadyProcessedError) {
+		return useCase.updateProcessedClaim(ctx, claim, sendErr)
+	}
 	var event blockchain.PegInRequestedEvent
 	var eventErr error
 	switch {
@@ -447,8 +472,6 @@ func (useCase *ClaimPegInUseCase) updateSentClaim(
 		claim.State = rootstock.PegInClaimClaimed
 		event, eventErr = useCase.contracts.PegIn.PegInRequestedEvent(receipt)
 		claim.CallSuccess = event.CallSuccess
-	case errors.Is(sendErr, blockchain.PegInAlreadyProcessedError):
-		claim.State = rootstock.PegInClaimRaceLost
 	case claim.TxHash == "" || errors.Is(sendErr, blockchain.TxFailedError):
 		claim.State = rootstock.PegInClaimRetryableFailure
 		claim.TxHash = ""
@@ -456,16 +479,21 @@ func (useCase *ClaimPegInUseCase) updateSentClaim(
 	if err := useCase.claims.Update(ctx, claim); err != nil {
 		return errors.Join(sendErr, err)
 	}
-	switch claim.State {
-	case rootstock.PegInClaimClaimed:
+	if claim.State == rootstock.PegInClaimClaimed {
 		useCase.logClaimed(claim, event, eventErr)
 		return nil
-	case rootstock.PegInClaimRaceLost:
-		log.Info(LogPegInClaimRaceLost(claim.RskAddress, claim.DepositTxID))
-		return nil
-	default:
-		return sendErr
 	}
+	return sendErr
+}
+
+func (useCase *ClaimPegInUseCase) updateProcessedClaim(ctx context.Context, claim rootstock.PegInClaim, sendErr error) error {
+	record, err := useCase.contracts.PegIn.GetPegInClaim(claim.PegInID)
+	if err == nil {
+		_, err = useCase.storeOnChainClaim(ctx, claim, record)
+		return err
+	}
+	updateErr := useCase.claims.Update(ctx, claim)
+	return errors.Join(sendErr, err, updateErr)
 }
 
 func (useCase *ClaimPegInUseCase) logClaimed(claim rootstock.PegInClaim, event blockchain.PegInRequestedEvent, eventErr error) {

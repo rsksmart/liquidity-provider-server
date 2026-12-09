@@ -1,6 +1,7 @@
 package pegin
 
 import (
+	"cmp"
 	"fmt"
 	"time"
 
@@ -133,4 +134,30 @@ func LogPegInResolveRecheckSkipped(rskAddress, depositTxID string, reason error)
 
 func LogPegInResolveReopened(rskAddress, depositTxID, txHash string) string {
 	return fmt.Sprintf("PegIn deposit %s for %s was recorded as resolved but is unresolved on chain, likely after a reorg; it is resolving again; last resolve transaction: %s", depositTxID, rskAddress, txHash)
+}
+
+const PegInClaimRecoveryRunbook = "docs/PegIn-Claim-Recovery.md"
+
+func LogPegInClaimTransactionPending(rskAddress, depositTxID, txHash string) string {
+	return fmt.Sprintf("Nobody has claimed PegIn deposit %s for %s on chain, but its claim transaction %s is still pending, so it is not sent again; if it stays pending, see %s", depositTxID, rskAddress, txHash, PegInClaimRecoveryRunbook)
+}
+
+func LogPegInClaimNoLongerOnChain(rskAddress, depositTxID, txHash string) string {
+	return fmt.Sprintf("PegIn deposit %s for %s is stored as claimed, but the contract no longer shows this liquidity provider as its claimer (claim transaction %s); a reorg may have removed the claim", depositTxID, rskAddress, cmp.Or(txHash, "unknown"))
+}
+
+func LogPegInClaimCallSuccessRefreshed(rskAddress, depositTxID string, callSuccess bool) string {
+	return fmt.Sprintf("PegIn claim of deposit %s for %s now stores the user payment result read from the contract: success %t", depositTxID, rskAddress, callSuccess)
+}
+
+func LogPegInClaimFoundOnChain(rskAddress, depositTxID, txHash, pegInID string) string {
+	return fmt.Sprintf("PegIn deposit %s for %s is claimed by this liquidity provider on chain in transaction %s, pegInId %s; stored as claimed", depositTxID, rskAddress, txHash, pegInID)
+}
+
+func LogPegInClaimSettledUnclaimed(rskAddress, depositTxID string) string {
+	return fmt.Sprintf("PegIn deposit %s for %s was settled before any liquidity provider claimed it", depositTxID, rskAddress)
+}
+
+func LogPegInClaimUnclaimedOnChain(rskAddress, depositTxID, previousTxHash string) string {
+	return fmt.Sprintf("Nobody has claimed PegIn deposit %s for %s on chain, so it will be claimed again once a dry run passes (earlier claim transaction: %s)", depositTxID, rskAddress, cmp.Or(previousTxHash, "none"))
 }
