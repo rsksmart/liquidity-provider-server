@@ -1084,6 +1084,64 @@ func (_c *RpcClientMock_ImportPubKeyRescan_Call) RunAndReturn(run func(string, b
 	return _c
 }
 
+// ListSinceBlock provides a mock function with given fields: blockHash
+func (_m *RpcClientMock) ListSinceBlock(blockHash *chainhash.Hash) (*btcjson.ListSinceBlockResult, error) {
+	ret := _m.Called(blockHash)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListSinceBlock")
+	}
+
+	var r0 *btcjson.ListSinceBlockResult
+	var r1 error
+	if rf, ok := ret.Get(0).(func(*chainhash.Hash) (*btcjson.ListSinceBlockResult, error)); ok {
+		return rf(blockHash)
+	}
+	if rf, ok := ret.Get(0).(func(*chainhash.Hash) *btcjson.ListSinceBlockResult); ok {
+		r0 = rf(blockHash)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*btcjson.ListSinceBlockResult)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(*chainhash.Hash) error); ok {
+		r1 = rf(blockHash)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// RpcClientMock_ListSinceBlock_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListSinceBlock'
+type RpcClientMock_ListSinceBlock_Call struct {
+	*mock.Call
+}
+
+// ListSinceBlock is a helper method to define mock.On call
+//   - blockHash *chainhash.Hash
+func (_e *RpcClientMock_Expecter) ListSinceBlock(blockHash interface{}) *RpcClientMock_ListSinceBlock_Call {
+	return &RpcClientMock_ListSinceBlock_Call{Call: _e.mock.On("ListSinceBlock", blockHash)}
+}
+
+func (_c *RpcClientMock_ListSinceBlock_Call) Run(run func(blockHash *chainhash.Hash)) *RpcClientMock_ListSinceBlock_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(*chainhash.Hash))
+	})
+	return _c
+}
+
+func (_c *RpcClientMock_ListSinceBlock_Call) Return(_a0 *btcjson.ListSinceBlockResult, _a1 error) *RpcClientMock_ListSinceBlock_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *RpcClientMock_ListSinceBlock_Call) RunAndReturn(run func(*chainhash.Hash) (*btcjson.ListSinceBlockResult, error)) *RpcClientMock_ListSinceBlock_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ListUnspent provides a mock function with no fields
 func (_m *RpcClientMock) ListUnspent() ([]btcjson.ListUnspentResult, error) {
 	ret := _m.Called()
