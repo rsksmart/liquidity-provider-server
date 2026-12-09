@@ -145,15 +145,16 @@ func mapPegInConfiguration(raw bindings.IFlyoverConfigurationsPegInConfiguration
 		})
 	}
 	return blockchain.PegInConfiguration{
-		FixedFee:          bigIntToWei(raw.FixedFee),
-		PercentageFee:     bigIntToUint64(raw.PercentageFee),
-		MinAmount:         bigIntToWei(raw.MinAmount),
-		MaxAmount:         bigIntToWei(raw.MaxAmount),
-		RegistrantFee:     bigIntToWei(raw.RegistrantFee),
-		ClaimGasFee:       bigIntToWei(raw.ClaimGasFee),
-		ConfirmationTiers: tiers,
-		PenaltyFee:        bigIntToWei(raw.PenaltyFee),
-		ClaimWindow:       bigIntToUint64(raw.ClaimWindow),
+		FixedFee:                bigIntToWei(raw.FixedFee),
+		PercentageFee:           bigIntToUint64(raw.PercentageFee),
+		MinAmount:               bigIntToWei(raw.MinAmount),
+		MaxAmount:               bigIntToWei(raw.MaxAmount),
+		RegistrantFee:           bigIntToWei(raw.RegistrantFee),
+		ConfirmationTiers:       tiers,
+		PenaltyFee:              bigIntToWei(raw.PenaltyFee),
+		ClaimWindow:             bigIntToUint64(raw.ClaimWindow),
+		MaxCallGas:              bigIntToUint64(raw.MaxCallGas),
+		MaxGasPriceAboveBaseFee: bigIntToUint64(raw.MaxGasPriceAboveBaseFee),
 	}
 }
 

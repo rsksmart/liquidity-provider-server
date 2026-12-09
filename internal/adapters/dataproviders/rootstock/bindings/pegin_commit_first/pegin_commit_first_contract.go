@@ -36,7 +36,7 @@ type IPegInCommitFirstPegInClaim struct {
 
 // PeginCommitFirstContractMetaData contains all meta data concerning the PeginCommitFirstContract contract.
 var PeginCommitFirstContractMetaData = bind.MetaData{
-	ABI: "[{\"type\":\"function\",\"name\":\"getBridgeMinDepositSats\",\"inputs\":[],\"outputs\":[{\"name\":\"bridgeMinDepositSats\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"getPegInClaim\",\"inputs\":[{\"name\":\"pegInId\",\"type\":\"bytes32\",\"internalType\":\"bytes32\"}],\"outputs\":[{\"name\":\"claim\",\"type\":\"tuple\",\"internalType\":\"structIPegInCommitFirst.PegInClaim\",\"components\":[{\"name\":\"claimer\",\"type\":\"address\",\"internalType\":\"address\"},{\"name\":\"success\",\"type\":\"bool\",\"internalType\":\"bool\"},{\"name\":\"frontedAmount\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"feeAtClaim\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"gasFeeAtClaim\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"requestBlock\",\"type\":\"uint256\",\"internalType\":\"uint256\"}]}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"requestPegIn\",\"inputs\":[{\"name\":\"rskAddr\",\"type\":\"address\",\"internalType\":\"address\"},{\"name\":\"btcTxSerialized\",\"type\":\"bytes\",\"internalType\":\"bytes\"},{\"name\":\"btcBlockHash\",\"type\":\"bytes32\",\"internalType\":\"bytes32\"},{\"name\":\"merkleBranchPath\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"merkleBranchHashes\",\"type\":\"bytes32[]\",\"internalType\":\"bytes32[]\"}],\"outputs\":[{\"name\":\"pegInId\",\"type\":\"bytes32\",\"internalType\":\"bytes32\"}],\"stateMutability\":\"payable\"},{\"type\":\"function\",\"name\":\"resolvePegIn\",\"inputs\":[{\"name\":\"rskAddr\",\"type\":\"address\",\"internalType\":\"address\"},{\"name\":\"btcRawTransaction\",\"type\":\"bytes\",\"internalType\":\"bytes\"},{\"name\":\"partialMerkleTree\",\"type\":\"bytes\",\"internalType\":\"bytes\"},{\"name\":\"height\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"outputs\":[{\"name\":\"registerResult\",\"type\":\"int256\",\"internalType\":\"int256\"}],\"stateMutability\":\"nonpayable\"},{\"type\":\"event\",\"name\":\"BridgeCapExceeded\",\"inputs\":[{\"name\":\"pegInId\",\"type\":\"bytes32\",\"indexed\":true,\"internalType\":\"bytes32\"},{\"name\":\"errorCode\",\"type\":\"int256\",\"indexed\":true,\"internalType\":\"int256\"}],\"anonymous\":false},{\"type\":\"event\",\"name\":\"GlobalSlashSkipped\",\"inputs\":[{\"name\":\"pegInId\",\"type\":\"bytes32\",\"indexed\":true,\"internalType\":\"bytes32\"}],\"anonymous\":false},{\"type\":\"event\",\"name\":\"PegInRequested\",\"inputs\":[{\"name\":\"pegInId\",\"type\":\"bytes32\",\"indexed\":true,\"internalType\":\"bytes32\"},{\"name\":\"claimer\",\"type\":\"address\",\"indexed\":true,\"internalType\":\"address\"},{\"name\":\"rskAddr\",\"type\":\"address\",\"indexed\":true,\"internalType\":\"address\"},{\"name\":\"amount\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"},{\"name\":\"netToUser\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"},{\"name\":\"callSuccess\",\"type\":\"bool\",\"indexed\":false,\"internalType\":\"bool\"}],\"anonymous\":false},{\"type\":\"event\",\"name\":\"PegInResolved\",\"inputs\":[{\"name\":\"pegInId\",\"type\":\"bytes32\",\"indexed\":true,\"internalType\":\"bytes32\"},{\"name\":\"claimer\",\"type\":\"address\",\"indexed\":true,\"internalType\":\"address\"},{\"name\":\"registrant\",\"type\":\"address\",\"indexed\":true,\"internalType\":\"address\"},{\"name\":\"released\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"},{\"name\":\"claimerPayout\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"},{\"name\":\"registrantFee\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"},{\"name\":\"userPayout\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"}],\"anonymous\":false},{\"type\":\"event\",\"name\":\"UnclaimedPegInSettled\",\"inputs\":[{\"name\":\"pegInId\",\"type\":\"bytes32\",\"indexed\":true,\"internalType\":\"bytes32\"},{\"name\":\"rskAddr\",\"type\":\"address\",\"indexed\":true,\"internalType\":\"address\"},{\"name\":\"caller\",\"type\":\"address\",\"indexed\":true,\"internalType\":\"address\"},{\"name\":\"released\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"}],\"anonymous\":false},{\"type\":\"event\",\"name\":\"UserRemainderRefunded\",\"inputs\":[{\"name\":\"pegInId\",\"type\":\"bytes32\",\"indexed\":true,\"internalType\":\"bytes32\"},{\"name\":\"rskAddr\",\"type\":\"address\",\"indexed\":true,\"internalType\":\"address\"},{\"name\":\"amount\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"},{\"name\":\"success\",\"type\":\"bool\",\"indexed\":false,\"internalType\":\"bool\"}],\"anonymous\":false},{\"type\":\"error\",\"name\":\"AddressNotRegistered\",\"inputs\":[{\"name\":\"rskAddr\",\"type\":\"address\",\"internalType\":\"address\"}]},{\"type\":\"error\",\"name\":\"BridgeValidationFailed\",\"inputs\":[]},{\"type\":\"error\",\"name\":\"DepositBelowBridgeMinimum\",\"inputs\":[{\"name\":\"smallestOutputSats\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"bridgeMinSats\",\"type\":\"uint256\",\"internalType\":\"uint256\"}]},{\"type\":\"error\",\"name\":\"DepositOutputNotFound\",\"inputs\":[{\"name\":\"rskAddr\",\"type\":\"address\",\"internalType\":\"address\"},{\"name\":\"btcTxHash\",\"type\":\"bytes32\",\"internalType\":\"bytes32\"}]},{\"type\":\"error\",\"name\":\"IncorrectFronting\",\"inputs\":[{\"name\":\"expected\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"actual\",\"type\":\"uint256\",\"internalType\":\"uint256\"}]},{\"type\":\"error\",\"name\":\"InsufficientConfirmations\",\"inputs\":[{\"name\":\"have\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"required\",\"type\":\"uint256\",\"internalType\":\"uint256\"}]},{\"type\":\"error\",\"name\":\"PegInAlreadyProcessed\",\"inputs\":[{\"name\":\"pegInId\",\"type\":\"bytes32\",\"internalType\":\"bytes32\"}]},{\"type\":\"error\",\"name\":\"PegInBelowMinimum\",\"inputs\":[{\"name\":\"amount\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"minAmount\",\"type\":\"uint256\",\"internalType\":\"uint256\"}]},{\"type\":\"error\",\"name\":\"PegInNotClaimed\",\"inputs\":[{\"name\":\"pegInId\",\"type\":\"bytes32\",\"internalType\":\"bytes32\"}]},{\"type\":\"error\",\"name\":\"UnableToGetConfirmations\",\"inputs\":[{\"name\":\"errorCode\",\"type\":\"int256\",\"internalType\":\"int256\"}]},{\"type\":\"error\",\"name\":\"UnexpectedBridgeError\",\"inputs\":[{\"name\":\"errorCode\",\"type\":\"int256\",\"internalType\":\"int256\"}]}]",
+	ABI: "[{\"type\":\"function\",\"name\":\"getBridgeMinDepositSats\",\"inputs\":[],\"outputs\":[{\"name\":\"bridgeMinDepositSats\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"getPegInClaim\",\"inputs\":[{\"name\":\"pegInId\",\"type\":\"bytes32\",\"internalType\":\"bytes32\"}],\"outputs\":[{\"name\":\"claim\",\"type\":\"tuple\",\"internalType\":\"structIPegInCommitFirst.PegInClaim\",\"components\":[{\"name\":\"claimer\",\"type\":\"address\",\"internalType\":\"address\"},{\"name\":\"success\",\"type\":\"bool\",\"internalType\":\"bool\"},{\"name\":\"frontedAmount\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"feeAtClaim\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"gasFeeAtClaim\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"requestBlock\",\"type\":\"uint256\",\"internalType\":\"uint256\"}]}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"requestPegIn\",\"inputs\":[{\"name\":\"rskAddr\",\"type\":\"address\",\"internalType\":\"address\"},{\"name\":\"btcTxSerialized\",\"type\":\"bytes\",\"internalType\":\"bytes\"},{\"name\":\"btcBlockHash\",\"type\":\"bytes32\",\"internalType\":\"bytes32\"},{\"name\":\"merkleBranchPath\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"merkleBranchHashes\",\"type\":\"bytes32[]\",\"internalType\":\"bytes32[]\"}],\"outputs\":[{\"name\":\"pegInId\",\"type\":\"bytes32\",\"internalType\":\"bytes32\"}],\"stateMutability\":\"payable\"},{\"type\":\"function\",\"name\":\"resolvePegIn\",\"inputs\":[{\"name\":\"rskAddr\",\"type\":\"address\",\"internalType\":\"address\"},{\"name\":\"btcRawTransaction\",\"type\":\"bytes\",\"internalType\":\"bytes\"},{\"name\":\"partialMerkleTree\",\"type\":\"bytes\",\"internalType\":\"bytes\"},{\"name\":\"height\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"outputs\":[{\"name\":\"registerResult\",\"type\":\"int256\",\"internalType\":\"int256\"}],\"stateMutability\":\"nonpayable\"},{\"type\":\"event\",\"name\":\"BridgeCapExceeded\",\"inputs\":[{\"name\":\"pegInId\",\"type\":\"bytes32\",\"indexed\":true,\"internalType\":\"bytes32\"},{\"name\":\"errorCode\",\"type\":\"int256\",\"indexed\":true,\"internalType\":\"int256\"}],\"anonymous\":false},{\"type\":\"event\",\"name\":\"GlobalSlashSkipped\",\"inputs\":[{\"name\":\"pegInId\",\"type\":\"bytes32\",\"indexed\":true,\"internalType\":\"bytes32\"}],\"anonymous\":false},{\"type\":\"event\",\"name\":\"PegInRequested\",\"inputs\":[{\"name\":\"pegInId\",\"type\":\"bytes32\",\"indexed\":true,\"internalType\":\"bytes32\"},{\"name\":\"claimer\",\"type\":\"address\",\"indexed\":true,\"internalType\":\"address\"},{\"name\":\"rskAddr\",\"type\":\"address\",\"indexed\":true,\"internalType\":\"address\"},{\"name\":\"amount\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"},{\"name\":\"netToUser\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"},{\"name\":\"callSuccess\",\"type\":\"bool\",\"indexed\":false,\"internalType\":\"bool\"},{\"name\":\"destination\",\"type\":\"address\",\"indexed\":false,\"internalType\":\"address\"},{\"name\":\"gasFee\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"}],\"anonymous\":false},{\"type\":\"event\",\"name\":\"PegInResolved\",\"inputs\":[{\"name\":\"pegInId\",\"type\":\"bytes32\",\"indexed\":true,\"internalType\":\"bytes32\"},{\"name\":\"claimer\",\"type\":\"address\",\"indexed\":true,\"internalType\":\"address\"},{\"name\":\"registrant\",\"type\":\"address\",\"indexed\":true,\"internalType\":\"address\"},{\"name\":\"released\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"},{\"name\":\"claimerPayout\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"},{\"name\":\"registrantFee\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"},{\"name\":\"userPayout\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"}],\"anonymous\":false},{\"type\":\"event\",\"name\":\"UnclaimedPegInSettled\",\"inputs\":[{\"name\":\"pegInId\",\"type\":\"bytes32\",\"indexed\":true,\"internalType\":\"bytes32\"},{\"name\":\"rskAddr\",\"type\":\"address\",\"indexed\":true,\"internalType\":\"address\"},{\"name\":\"caller\",\"type\":\"address\",\"indexed\":true,\"internalType\":\"address\"},{\"name\":\"released\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"}],\"anonymous\":false},{\"type\":\"event\",\"name\":\"UserRemainderRefunded\",\"inputs\":[{\"name\":\"pegInId\",\"type\":\"bytes32\",\"indexed\":true,\"internalType\":\"bytes32\"},{\"name\":\"rskAddr\",\"type\":\"address\",\"indexed\":true,\"internalType\":\"address\"},{\"name\":\"amount\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"},{\"name\":\"success\",\"type\":\"bool\",\"indexed\":false,\"internalType\":\"bool\"}],\"anonymous\":false},{\"type\":\"error\",\"name\":\"AddressNotRegistered\",\"inputs\":[{\"name\":\"rskAddr\",\"type\":\"address\",\"internalType\":\"address\"}]},{\"type\":\"error\",\"name\":\"BridgeValidationFailed\",\"inputs\":[]},{\"type\":\"error\",\"name\":\"CallGasOutOfRange\",\"inputs\":[{\"name\":\"maxGasLimit\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"maxCallGas\",\"type\":\"uint256\",\"internalType\":\"uint256\"}]},{\"type\":\"error\",\"name\":\"DepositBelowBridgeMinimum\",\"inputs\":[{\"name\":\"smallestOutputSats\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"bridgeMinSats\",\"type\":\"uint256\",\"internalType\":\"uint256\"}]},{\"type\":\"error\",\"name\":\"DepositOutputNotFound\",\"inputs\":[{\"name\":\"rskAddr\",\"type\":\"address\",\"internalType\":\"address\"},{\"name\":\"btcTxHash\",\"type\":\"bytes32\",\"internalType\":\"bytes32\"}]},{\"type\":\"error\",\"name\":\"GasFeeTooHigh\",\"inputs\":[{\"name\":\"gasFee\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"remainingAmount\",\"type\":\"uint256\",\"internalType\":\"uint256\"}]},{\"type\":\"error\",\"name\":\"IncorrectFronting\",\"inputs\":[{\"name\":\"expected\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"actual\",\"type\":\"uint256\",\"internalType\":\"uint256\"}]},{\"type\":\"error\",\"name\":\"InsufficientCallGas\",\"inputs\":[{\"name\":\"gasLeft\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"required\",\"type\":\"uint256\",\"internalType\":\"uint256\"}]},{\"type\":\"error\",\"name\":\"InsufficientConfirmations\",\"inputs\":[{\"name\":\"have\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"required\",\"type\":\"uint256\",\"internalType\":\"uint256\"}]},{\"type\":\"error\",\"name\":\"InvalidOpReturn\",\"inputs\":[{\"name\":\"fault\",\"type\":\"uint8\",\"internalType\":\"enumBtcTransactionReader.OpReturnFault\"}]},{\"type\":\"error\",\"name\":\"PegInAlreadyProcessed\",\"inputs\":[{\"name\":\"pegInId\",\"type\":\"bytes32\",\"internalType\":\"bytes32\"}]},{\"type\":\"error\",\"name\":\"PegInBelowMinimum\",\"inputs\":[{\"name\":\"amount\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"minAmount\",\"type\":\"uint256\",\"internalType\":\"uint256\"}]},{\"type\":\"error\",\"name\":\"PegInNotClaimed\",\"inputs\":[{\"name\":\"pegInId\",\"type\":\"bytes32\",\"internalType\":\"bytes32\"}]},{\"type\":\"error\",\"name\":\"UnableToGetConfirmations\",\"inputs\":[{\"name\":\"errorCode\",\"type\":\"int256\",\"internalType\":\"int256\"}]},{\"type\":\"error\",\"name\":\"UnexpectedBridgeError\",\"inputs\":[{\"name\":\"errorCode\",\"type\":\"int256\",\"internalType\":\"int256\"}]}]",
 	ID:  "PeginCommitFirstContract",
 }
 
@@ -291,6 +291,8 @@ type PeginCommitFirstContractPegInRequested struct {
 	Amount      *big.Int
 	NetToUser   *big.Int
 	CallSuccess bool
+	Destination common.Address
+	GasFee      *big.Int
 	Raw         *types.Log // Blockchain specific contextual infos
 }
 
@@ -304,7 +306,7 @@ func (PeginCommitFirstContractPegInRequested) ContractEventName() string {
 // UnpackPegInRequestedEvent is the Go binding that unpacks the event data emitted
 // by contract.
 //
-// Solidity: event PegInRequested(bytes32 indexed pegInId, address indexed claimer, address indexed rskAddr, uint256 amount, uint256 netToUser, bool callSuccess)
+// Solidity: event PegInRequested(bytes32 indexed pegInId, address indexed claimer, address indexed rskAddr, uint256 amount, uint256 netToUser, bool callSuccess, address destination, uint256 gasFee)
 func (peginCommitFirstContract *PeginCommitFirstContract) UnpackPegInRequestedEvent(log *types.Log) (*PeginCommitFirstContractPegInRequested, error) {
 	event := "PegInRequested"
 	if len(log.Topics) == 0 || log.Topics[0] != peginCommitFirstContract.abi.Events[event].ID {
@@ -473,17 +475,29 @@ func (peginCommitFirstContract *PeginCommitFirstContract) UnpackError(raw []byte
 	if bytes.Equal(raw[:4], peginCommitFirstContract.abi.Errors["BridgeValidationFailed"].ID.Bytes()[:4]) {
 		return peginCommitFirstContract.UnpackBridgeValidationFailedError(raw[4:])
 	}
+	if bytes.Equal(raw[:4], peginCommitFirstContract.abi.Errors["CallGasOutOfRange"].ID.Bytes()[:4]) {
+		return peginCommitFirstContract.UnpackCallGasOutOfRangeError(raw[4:])
+	}
 	if bytes.Equal(raw[:4], peginCommitFirstContract.abi.Errors["DepositBelowBridgeMinimum"].ID.Bytes()[:4]) {
 		return peginCommitFirstContract.UnpackDepositBelowBridgeMinimumError(raw[4:])
 	}
 	if bytes.Equal(raw[:4], peginCommitFirstContract.abi.Errors["DepositOutputNotFound"].ID.Bytes()[:4]) {
 		return peginCommitFirstContract.UnpackDepositOutputNotFoundError(raw[4:])
 	}
+	if bytes.Equal(raw[:4], peginCommitFirstContract.abi.Errors["GasFeeTooHigh"].ID.Bytes()[:4]) {
+		return peginCommitFirstContract.UnpackGasFeeTooHighError(raw[4:])
+	}
 	if bytes.Equal(raw[:4], peginCommitFirstContract.abi.Errors["IncorrectFronting"].ID.Bytes()[:4]) {
 		return peginCommitFirstContract.UnpackIncorrectFrontingError(raw[4:])
 	}
+	if bytes.Equal(raw[:4], peginCommitFirstContract.abi.Errors["InsufficientCallGas"].ID.Bytes()[:4]) {
+		return peginCommitFirstContract.UnpackInsufficientCallGasError(raw[4:])
+	}
 	if bytes.Equal(raw[:4], peginCommitFirstContract.abi.Errors["InsufficientConfirmations"].ID.Bytes()[:4]) {
 		return peginCommitFirstContract.UnpackInsufficientConfirmationsError(raw[4:])
+	}
+	if bytes.Equal(raw[:4], peginCommitFirstContract.abi.Errors["InvalidOpReturn"].ID.Bytes()[:4]) {
+		return peginCommitFirstContract.UnpackInvalidOpReturnError(raw[4:])
 	}
 	if bytes.Equal(raw[:4], peginCommitFirstContract.abi.Errors["PegInAlreadyProcessed"].ID.Bytes()[:4]) {
 		return peginCommitFirstContract.UnpackPegInAlreadyProcessedError(raw[4:])
@@ -550,6 +564,31 @@ func (peginCommitFirstContract *PeginCommitFirstContract) UnpackBridgeValidation
 	return out, nil
 }
 
+// PeginCommitFirstContractCallGasOutOfRange represents a CallGasOutOfRange error raised by the PeginCommitFirstContract contract.
+type PeginCommitFirstContractCallGasOutOfRange struct {
+	MaxGasLimit *big.Int
+	MaxCallGas  *big.Int
+}
+
+// ErrorID returns the hash of canonical representation of the error's signature.
+//
+// Solidity: error CallGasOutOfRange(uint256 maxGasLimit, uint256 maxCallGas)
+func PeginCommitFirstContractCallGasOutOfRangeErrorID() common.Hash {
+	return common.HexToHash("0xfdfab8e3e9c439375c06b12a72956b33ba5318632ac7d3ca499c7b4e8579b1d9")
+}
+
+// UnpackCallGasOutOfRangeError is the Go binding used to decode the provided
+// error data into the corresponding Go error struct.
+//
+// Solidity: error CallGasOutOfRange(uint256 maxGasLimit, uint256 maxCallGas)
+func (peginCommitFirstContract *PeginCommitFirstContract) UnpackCallGasOutOfRangeError(raw []byte) (*PeginCommitFirstContractCallGasOutOfRange, error) {
+	out := new(PeginCommitFirstContractCallGasOutOfRange)
+	if err := peginCommitFirstContract.abi.UnpackIntoInterface(out, "CallGasOutOfRange", raw); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // PeginCommitFirstContractDepositBelowBridgeMinimum represents a DepositBelowBridgeMinimum error raised by the PeginCommitFirstContract contract.
 type PeginCommitFirstContractDepositBelowBridgeMinimum struct {
 	SmallestOutputSats *big.Int
@@ -600,6 +639,31 @@ func (peginCommitFirstContract *PeginCommitFirstContract) UnpackDepositOutputNot
 	return out, nil
 }
 
+// PeginCommitFirstContractGasFeeTooHigh represents a GasFeeTooHigh error raised by the PeginCommitFirstContract contract.
+type PeginCommitFirstContractGasFeeTooHigh struct {
+	GasFee          *big.Int
+	RemainingAmount *big.Int
+}
+
+// ErrorID returns the hash of canonical representation of the error's signature.
+//
+// Solidity: error GasFeeTooHigh(uint256 gasFee, uint256 remainingAmount)
+func PeginCommitFirstContractGasFeeTooHighErrorID() common.Hash {
+	return common.HexToHash("0xa00b8ba317e1efe93b8e03e3639fab36054b9431f17d2ae84d3422c595c0b2e7")
+}
+
+// UnpackGasFeeTooHighError is the Go binding used to decode the provided
+// error data into the corresponding Go error struct.
+//
+// Solidity: error GasFeeTooHigh(uint256 gasFee, uint256 remainingAmount)
+func (peginCommitFirstContract *PeginCommitFirstContract) UnpackGasFeeTooHighError(raw []byte) (*PeginCommitFirstContractGasFeeTooHigh, error) {
+	out := new(PeginCommitFirstContractGasFeeTooHigh)
+	if err := peginCommitFirstContract.abi.UnpackIntoInterface(out, "GasFeeTooHigh", raw); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // PeginCommitFirstContractIncorrectFronting represents a IncorrectFronting error raised by the PeginCommitFirstContract contract.
 type PeginCommitFirstContractIncorrectFronting struct {
 	Expected *big.Int
@@ -625,6 +689,31 @@ func (peginCommitFirstContract *PeginCommitFirstContract) UnpackIncorrectFrontin
 	return out, nil
 }
 
+// PeginCommitFirstContractInsufficientCallGas represents a InsufficientCallGas error raised by the PeginCommitFirstContract contract.
+type PeginCommitFirstContractInsufficientCallGas struct {
+	GasLeft  *big.Int
+	Required *big.Int
+}
+
+// ErrorID returns the hash of canonical representation of the error's signature.
+//
+// Solidity: error InsufficientCallGas(uint256 gasLeft, uint256 required)
+func PeginCommitFirstContractInsufficientCallGasErrorID() common.Hash {
+	return common.HexToHash("0x3f1711dcb4394b664c8b6a47948f2ef636096fe84e56498916e2c890a64a5832")
+}
+
+// UnpackInsufficientCallGasError is the Go binding used to decode the provided
+// error data into the corresponding Go error struct.
+//
+// Solidity: error InsufficientCallGas(uint256 gasLeft, uint256 required)
+func (peginCommitFirstContract *PeginCommitFirstContract) UnpackInsufficientCallGasError(raw []byte) (*PeginCommitFirstContractInsufficientCallGas, error) {
+	out := new(PeginCommitFirstContractInsufficientCallGas)
+	if err := peginCommitFirstContract.abi.UnpackIntoInterface(out, "InsufficientCallGas", raw); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // PeginCommitFirstContractInsufficientConfirmations represents a InsufficientConfirmations error raised by the PeginCommitFirstContract contract.
 type PeginCommitFirstContractInsufficientConfirmations struct {
 	Have     *big.Int
@@ -645,6 +734,30 @@ func PeginCommitFirstContractInsufficientConfirmationsErrorID() common.Hash {
 func (peginCommitFirstContract *PeginCommitFirstContract) UnpackInsufficientConfirmationsError(raw []byte) (*PeginCommitFirstContractInsufficientConfirmations, error) {
 	out := new(PeginCommitFirstContractInsufficientConfirmations)
 	if err := peginCommitFirstContract.abi.UnpackIntoInterface(out, "InsufficientConfirmations", raw); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// PeginCommitFirstContractInvalidOpReturn represents a InvalidOpReturn error raised by the PeginCommitFirstContract contract.
+type PeginCommitFirstContractInvalidOpReturn struct {
+	Fault uint8
+}
+
+// ErrorID returns the hash of canonical representation of the error's signature.
+//
+// Solidity: error InvalidOpReturn(uint8 fault)
+func PeginCommitFirstContractInvalidOpReturnErrorID() common.Hash {
+	return common.HexToHash("0xea2f43664370607de21a101c3d81ea4f8d22aad7971f9be596fca4bc42817afe")
+}
+
+// UnpackInvalidOpReturnError is the Go binding used to decode the provided
+// error data into the corresponding Go error struct.
+//
+// Solidity: error InvalidOpReturn(uint8 fault)
+func (peginCommitFirstContract *PeginCommitFirstContract) UnpackInvalidOpReturnError(raw []byte) (*PeginCommitFirstContractInvalidOpReturn, error) {
+	out := new(PeginCommitFirstContractInvalidOpReturn)
+	if err := peginCommitFirstContract.abi.UnpackIntoInterface(out, "InvalidOpReturn", raw); err != nil {
 		return nil, err
 	}
 	return out, nil

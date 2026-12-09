@@ -26,6 +26,8 @@ const (
 
 var ErrShortRevertData = errors.New("revert data shorter than ABI selector")
 
+const errorSelectorSize = 4
+
 var DefaultRetryParams = RetryParams{
 	Retries: rpcCallRetryMax,
 	Sleep:   rpcCallRetrySleep,
@@ -156,33 +158,17 @@ func AwaitTxWithCtx(client RpcClientBinding, miningTimeout time.Duration, logNam
 }
 
 func ParseRevertReason(contractAbi *abi.ABI, err error) (*abi.Error, error) {
-	const (
-		errorSelectorSize = 4
-		errorTemplate     = "no data to recover in error: %w"
-	)
 	if err == nil {
 		return nil, nil
 	}
 
-	var dataError rpc.DataError
-	if !errors.As(err, &dataError) {
-		return nil, fmt.Errorf(errorTemplate, err)
-	}
-	revertData, ok := dataError.ErrorData().(string)
-	if !ok {
-		return nil, fmt.Errorf(errorTemplate, dataError)
-	}
-	revertDataBytes, err := hexutil.Decode(revertData)
+	revertDataBytes, err := revertData(err)
 	if err != nil {
-		return nil, fmt.Errorf("error decoding data: %w", err)
+		return nil, err
 	}
 
 	if reason, unpackErr := abi.UnpackRevert(revertDataBytes); unpackErr == nil {
 		return nil, fmt.Errorf("found generic error: %s", reason)
-	}
-
-	if len(revertDataBytes) < errorSelectorSize {
-		return nil, fmt.Errorf("%w: %w", ErrShortRevertData, dataError)
 	}
 
 	var selectorBytes [errorSelectorSize]byte
@@ -195,4 +181,21 @@ func ParseRevertReason(contractAbi *abi.ABI, err error) (*abi.Error, error) {
 		return nil, fmt.Errorf("error decoding data using ABI: %w", err)
 	}
 	return parsedError, nil
+}
+
+func revertData(err error) ([]byte, error) {
+	const errorTemplate = "no data to recover in error: %w"
+	var dataError rpc.DataError
+	if !errors.As(err, &dataError) {
+		return nil, fmt.Errorf(errorTemplate, err)
+	}
+	encoded, ok := dataError.ErrorData().(string)
+	if !ok {
+		return nil, fmt.Errorf(errorTemplate, dataError)
+	}
+	data, err := hexutil.Decode(encoded)
+	if err != nil {
+		return nil, fmt.Errorf("error decoding data: %w", err)
+	}
+	return data, nil
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/big"
 	"sync"
 	"time"
 
@@ -30,6 +31,11 @@ var skippedDryRunErrors = []error{
 	blockchain.UnableToGetConfirmationsError,
 	blockchain.ContractPausedError,
 }
+
+const (
+	basisPoints              = 10_000
+	claimGasPriceMarginBasis = 9_800
+)
 
 type pegInDeposit struct {
 	rskAddress  string
@@ -85,12 +91,23 @@ type pegInClaimAmounts struct {
 	value  *entities.Wei
 }
 
+func (amounts pegInClaimAmounts) withGasFee(gasFee *entities.Wei) pegInClaimAmounts {
+	available := new(entities.Wei).Add(amounts.value, amounts.gasFee)
+	return pegInClaimAmounts{
+		amount: amounts.amount,
+		fee:    amounts.fee,
+		gasFee: gasFee,
+		value:  available.Sub(available, gasFee),
+	}
+}
+
 type pegInClaimRequest struct {
 	pegInClaimAmounts
 	watch       rootstock.PegInWatch
 	depositTxID string
 	pegInID     string
 	params      blockchain.RequestPegInParams
+	gasPrice    *entities.Wei
 	createdAt   time.Time
 }
 
@@ -174,7 +191,12 @@ func (useCase *ClaimPegInUseCase) prepareClaim(
 	if err != nil {
 		return pegInClaimRequest{}, err
 	}
-	if request.pegInClaimAmounts, err = useCase.claimAmounts(watch.RskAddress, depositTxID, amount); err != nil {
+	configuration, err := useCase.contracts.FlyoverConfigurations.GetPegInConfiguration()
+	if err != nil {
+		return pegInClaimRequest{}, err
+	}
+	deposit := pegInDeposit{rskAddress: watch.RskAddress, depositTxID: depositTxID}
+	if request.pegInClaimAmounts, err = useCase.claimAmounts(deposit, amount, configuration); err != nil {
 		return pegInClaimRequest{}, err
 	}
 	if request.params, err = useCase.requestParams(watch.RskAddress, depositTxID, rawTx); err != nil {
@@ -183,7 +205,25 @@ func (useCase *ClaimPegInUseCase) prepareClaim(
 	if request.pegInID, err = useCase.pegInID(watch.RskAddress, depositTxID); err != nil {
 		return pegInClaimRequest{}, err
 	}
-	return request, useCase.dryRun(request)
+	return useCase.pricedRequest(ctx, request, configuration.MaxGasPriceAboveBaseFee)
+}
+
+func (useCase *ClaimPegInUseCase) pricedRequest(
+	ctx context.Context,
+	request pegInClaimRequest,
+	maxAboveBaseFee uint64,
+) (pegInClaimRequest, error) {
+	gasPrice, err := useCase.claimGasPrice(ctx, maxAboveBaseFee)
+	if err != nil {
+		return pegInClaimRequest{}, err
+	}
+	request.gasPrice = gasPrice
+	amounts, err := useCase.requiredFronting(request)
+	if err != nil {
+		return request, err
+	}
+	request.pegInClaimAmounts = amounts
+	return request, nil
 }
 
 func (useCase *ClaimPegInUseCase) shouldSendClaim(
@@ -254,15 +294,12 @@ func (useCase *ClaimPegInUseCase) depositTransaction(depositTxID string) ([]byte
 }
 
 func (useCase *ClaimPegInUseCase) claimAmounts(
-	rskAddress, depositTxID string,
+	deposit pegInDeposit,
 	amount *entities.Wei,
+	configuration blockchain.PegInConfiguration,
 ) (pegInClaimAmounts, error) {
-	configuration, err := useCase.contracts.FlyoverConfigurations.GetPegInConfiguration()
-	if err != nil {
-		return pegInClaimAmounts{}, err
-	}
 	if amount.Cmp(configuration.MinAmount) < 0 {
-		log.Debug(LogPegInClaimBelowMinimum(rskAddress, depositTxID, amount, configuration.MinAmount))
+		log.Debug(LogPegInClaimBelowMinimum(deposit.rskAddress, deposit.depositTxID, amount, configuration.MinAmount))
 		return pegInClaimAmounts{}, errPegInClaimBelowMinimum
 	}
 	cappedAmount := amount
@@ -273,17 +310,44 @@ func (useCase *ClaimPegInUseCase) claimAmounts(
 	if err != nil {
 		return pegInClaimAmounts{}, err
 	}
-	deduction := new(entities.Wei).Add(fee, configuration.ClaimGasFee)
-	if cappedAmount.Cmp(deduction) < 0 {
-		log.Debug(LogPegInClaimDeductionAboveAmount(rskAddress, depositTxID, cappedAmount, deduction))
+	if cappedAmount.Cmp(fee) < 0 {
+		log.Debug(LogPegInClaimFeeAboveAmount(deposit.rskAddress, deposit.depositTxID, cappedAmount, fee))
 		return pegInClaimAmounts{}, errPegInClaimSkipped
 	}
 	return pegInClaimAmounts{
 		amount: amount,
 		fee:    fee,
-		gasFee: configuration.ClaimGasFee,
-		value:  new(entities.Wei).Sub(cappedAmount, deduction),
+		gasFee: entities.NewWei(0),
+		value:  new(entities.Wei).Sub(cappedAmount, fee),
 	}, nil
+}
+
+func (useCase *ClaimPegInUseCase) claimGasPrice(ctx context.Context, maxAboveBaseFee uint64) (*entities.Wei, error) {
+	suggested, err := useCase.rpc.Rsk.GasPrice(ctx)
+	if err != nil {
+		return nil, err
+	}
+	minimum, err := useCase.rpc.Rsk.MinimumGasPrice(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return useCase.cappedGasPrice(suggested, minimum, maxAboveBaseFee), nil
+}
+
+func (useCase *ClaimPegInUseCase) cappedGasPrice(suggested, minimum *entities.Wei, maxAboveBaseFee uint64) *entities.Wei {
+	limit := new(big.Int).Mul(minimum.AsBigInt(), new(big.Int).SetUint64(basisPoints+maxAboveBaseFee))
+	limit.Mul(limit, big.NewInt(claimGasPriceMarginBasis))
+	limit.Quo(limit, big.NewInt(basisPoints*basisPoints))
+	ceiling := entities.NewBigWei(limit)
+	switch {
+	case ceiling.Cmp(minimum) < 0, suggested.Cmp(minimum) < 0:
+		return minimum
+	case suggested.Cmp(ceiling) > 0:
+		log.Debug(LogPegInClaimGasPriceCapped(suggested, ceiling))
+		return ceiling
+	default:
+		return suggested
+	}
 }
 
 func (useCase *ClaimPegInUseCase) requestParams(
@@ -319,18 +383,29 @@ func (useCase *ClaimPegInUseCase) pegInID(rskAddress, depositTxID string) (strin
 	return hex.EncodeToString(useCase.hashFunction(rskAddressBytes, depositTxIDBytes)), nil
 }
 
-func (useCase *ClaimPegInUseCase) dryRun(request pegInClaimRequest) error {
-	err := useCase.contracts.PegIn.SimulateRequestPegIn(
-		blockchain.NewTransactionConfig(request.value, 0, nil),
+func (useCase *ClaimPegInUseCase) requiredFronting(request pegInClaimRequest) (pegInClaimAmounts, error) {
+	value, err := useCase.contracts.PegIn.RequiredPegInFronting(
+		blockchain.NewTransactionConfig(request.value, 0, request.gasPrice),
 		request.params,
 	)
+	if errors.Is(err, blockchain.GasFeeTooHighError) {
+		log.Warn(LogPegInClaimGasFeeTooHigh(request.watch.RskAddress, request.depositTxID, request.gasPrice))
+		return pegInClaimAmounts{}, errPegInClaimSkipped
+	}
 	for _, skipped := range skippedDryRunErrors {
 		if errors.Is(err, skipped) {
 			log.Debug(LogPegInClaimNotClaimable(request.watch.RskAddress, request.depositTxID, err))
-			return errPegInClaimSkipped
+			return pegInClaimAmounts{}, errPegInClaimSkipped
 		}
 	}
-	return err
+	if err != nil {
+		return pegInClaimAmounts{}, err
+	}
+	if value.Cmp(entities.NewWei(0)) == 0 {
+		log.Debug(LogPegInClaimNothingToFront(request.watch.RskAddress, request.depositTxID))
+		return pegInClaimAmounts{}, errPegInClaimSkipped
+	}
+	return request.withGasFee(new(entities.Wei).Sub(request.value, value)), nil
 }
 
 func (useCase *ClaimPegInUseCase) addOnChainClaim(ctx context.Context, request pegInClaimRequest) error {
@@ -338,6 +413,7 @@ func (useCase *ClaimPegInUseCase) addOnChainClaim(ctx context.Context, request p
 	if err != nil {
 		return err
 	}
+	request.pegInClaimAmounts = request.withGasFee(record.GasFeeAtClaim)
 	claim := request.newClaim(useCase.onChainClaimState(record))
 	claim.CallSuccess = claim.State == rootstock.PegInClaimClaimed && record.Success
 	if claim.TxHash, err = useCase.onChainClaimTxHash(ctx, claim, record); err != nil {
@@ -357,7 +433,7 @@ func (useCase *ClaimPegInUseCase) submitClaim(ctx context.Context, request pegIn
 	useCase.peginLiquidityMutex.Lock()
 	defer useCase.peginLiquidityMutex.Unlock()
 
-	gas, err := useCase.estimateClaimGas(ctx, request)
+	gas, err := useCase.estimateClaimGas(request)
 	if errors.Is(err, blockchain.PegInAlreadyProcessedError) {
 		return useCase.addOnChainClaim(ctx, request)
 	} else if err != nil {
@@ -404,19 +480,15 @@ func (gas pegInClaimGas) cost() *entities.Wei {
 	return new(entities.Wei).Mul(gas.price, entities.NewUWei(gas.limit))
 }
 
-func (useCase *ClaimPegInUseCase) estimateClaimGas(ctx context.Context, request pegInClaimRequest) (pegInClaimGas, error) {
+func (useCase *ClaimPegInUseCase) estimateClaimGas(request pegInClaimRequest) (pegInClaimGas, error) {
 	limit, err := useCase.contracts.PegIn.EstimateRequestPegInGas(
-		blockchain.NewTransactionConfig(request.value, 0, nil),
+		blockchain.NewTransactionConfig(request.value, 0, request.gasPrice),
 		request.params,
 	)
 	if err != nil {
 		return pegInClaimGas{}, err
 	}
-	price, err := useCase.rpc.Rsk.GasPrice(ctx)
-	if err != nil {
-		return pegInClaimGas{}, err
-	}
-	return pegInClaimGas{limit: limit, price: price}, nil
+	return pegInClaimGas{limit: limit, price: request.gasPrice}, nil
 }
 
 func (useCase *ClaimPegInUseCase) ensureWalletCoversClaim(ctx context.Context, request pegInClaimRequest, gas pegInClaimGas) error {
@@ -472,6 +544,9 @@ func (useCase *ClaimPegInUseCase) updateSentClaim(
 		claim.State = rootstock.PegInClaimClaimed
 		event, eventErr = useCase.contracts.PegIn.PegInRequestedEvent(receipt)
 		claim.CallSuccess = event.CallSuccess
+		if eventErr == nil {
+			claim.GasFee = event.GasFee
+		}
 	case claim.TxHash == "" || errors.Is(sendErr, blockchain.TxFailedError):
 		claim.State = rootstock.PegInClaimRetryableFailure
 		claim.TxHash = ""

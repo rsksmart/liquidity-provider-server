@@ -20,7 +20,7 @@ import (
 
 const (
 	requestPegInGasLimitPercent = 120
-	pegInRequestedDataSize      = 96
+	pegInRequestedDataSize      = 160
 	resolvePegInGasLimit        = 2500000
 	pegInResolvedDataSize       = 128
 )
@@ -41,6 +41,7 @@ var requestPegInFunction = pegInFunction{
 		"InsufficientConfirmations": blockchain.InsufficientConfirmationsError,
 		"UnableToGetConfirmations":  blockchain.UnableToGetConfirmationsError,
 		"IncorrectFronting":         blockchain.IncorrectFrontingError,
+		"GasFeeTooHigh":             blockchain.GasFeeTooHighError,
 		"EnforcedPause":             blockchain.ContractPausedError,
 	},
 }
@@ -171,20 +172,39 @@ func (peginContract *peginContractImpl) PausedStatus() (blockchain.PauseStatus, 
 	}, nil
 }
 
-func (peginContract *peginContractImpl) SimulateRequestPegIn(
+func (peginContract *peginContractImpl) RequiredPegInFronting(
 	txConfig blockchain.TransactionConfig,
 	params blockchain.RequestPegInParams,
-) error {
+) (*entities.Wei, error) {
 	callData, err := peginContract.packRequestPegIn(params)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	_, callErr := peginContract.client.CallContract(
 		context.Background(),
-		peginContract.pegInCallMsg(callData, txConfig.Value.AsBigInt()),
+		peginContract.pegInCallMsg(callData, txConfig.Value.AsBigInt(), txConfig.GasPrice.AsBigInt()),
 		nil,
 	)
-	return peginContract.pegInRevertError(requestPegInFunction, callErr)
+	if callErr == nil {
+		return txConfig.Value, nil
+	}
+	if expected, found := peginContract.expectedFronting(callErr); found {
+		return expected, nil
+	}
+	return nil, peginContract.pegInRevertError(requestPegInFunction, callErr)
+}
+
+func (peginContract *peginContractImpl) expectedFronting(callErr error) (expected *entities.Wei, found bool) {
+	data, err := revertData(callErr)
+	if err != nil || len(data) < errorSelectorSize {
+		return nil, false
+	}
+	revert, err := peginContract.commitFirst.UnpackError(data)
+	incorrectFronting, isIncorrectFronting := revert.(*commitFirst.PeginCommitFirstContractIncorrectFronting)
+	if err != nil || !isIncorrectFronting {
+		return nil, false
+	}
+	return entities.NewBigWei(incorrectFronting.Expected), true
 }
 
 func (peginContract *peginContractImpl) EstimateRequestPegInGas(
@@ -197,7 +217,7 @@ func (peginContract *peginContractImpl) EstimateRequestPegInGas(
 	}
 	estimated, err := peginContract.client.EstimateGas(
 		context.Background(),
-		peginContract.pegInCallMsg(callData, txConfig.Value.AsBigInt()),
+		peginContract.pegInCallMsg(callData, txConfig.Value.AsBigInt(), txConfig.GasPrice.AsBigInt()),
 	)
 	if err != nil {
 		return 0, peginContract.pegInRevertError(requestPegInFunction, err)
@@ -270,7 +290,7 @@ func (peginContract *peginContractImpl) minedRevertError(
 ) error {
 	_, callErr := peginContract.client.CallContract(
 		context.Background(),
-		peginContract.pegInCallMsg(tx.Data(), tx.Value()),
+		peginContract.pegInCallMsg(tx.Data(), tx.Value(), tx.GasPrice()),
 		block,
 	)
 	revertErr := errors.Join(blockchain.TxFailedError, peginContract.pegInRevertError(function, callErr))
@@ -294,6 +314,8 @@ func (peginContract *peginContractImpl) PegInRequestedEvent(receipt blockchain.T
 		Amount:      entities.NewBigWei(event.Amount),
 		NetToUser:   entities.NewBigWei(event.NetToUser),
 		CallSuccess: event.CallSuccess,
+		Destination: event.Destination.String(),
+		GasFee:      entities.NewBigWei(event.GasFee),
 	}, nil
 }
 
@@ -393,13 +415,14 @@ func (peginContract *peginContractImpl) packRequestPegIn(params blockchain.Reque
 	)
 }
 
-func (peginContract *peginContractImpl) pegInCallMsg(callData []byte, value *big.Int) ethereum.CallMsg {
+func (peginContract *peginContractImpl) pegInCallMsg(callData []byte, value, gasPrice *big.Int) ethereum.CallMsg {
 	destination := common.HexToAddress(peginContract.address)
 	return ethereum.CallMsg{
-		From:  peginContract.signer.Address(),
-		To:    &destination,
-		Data:  callData,
-		Value: value,
+		From:     peginContract.signer.Address(),
+		To:       &destination,
+		Data:     callData,
+		Value:    value,
+		GasPrice: gasPrice,
 	}
 }
 
@@ -436,7 +459,7 @@ func (peginContract *peginContractImpl) SimulateResolvePegIn(params blockchain.R
 	if err != nil {
 		return err
 	}
-	_, callErr := peginContract.client.CallContract(context.Background(), peginContract.pegInCallMsg(callData, nil), nil)
+	_, callErr := peginContract.client.CallContract(context.Background(), peginContract.pegInCallMsg(callData, nil, nil), nil)
 	return peginContract.pegInRevertError(resolvePegInFunction, callErr)
 }
 
