@@ -8,6 +8,7 @@ import (
 
 const (
 	LogClaimPegoutPrefix = "ClaimPegOut: "
+	LogSendPegoutPrefix  = "SendPegOut: "
 )
 
 func LogClaimPegoutLostRace(requestHash string) string {
@@ -48,4 +49,8 @@ func LogClaimPegoutPendingDropped(quoteHash string) string {
 
 func LogClaimPegoutPendingSettled(quoteHash string, state blockchain.EscrowedPegOutState) string {
 	return fmt.Sprintf(LogClaimPegoutPrefix+"pending claim %s was mined but the escrow already settled it (state %d), dropped", quoteHash, state)
+}
+
+func LogSendPegoutConflictedPayment(quoteHash, txHash string) string {
+	return fmt.Sprintf(LogSendPegoutPrefix+"payment %s of quote %s conflicts with a mined transaction and can never confirm. It is not paid again and needs manual handling", txHash, quoteHash)
 }

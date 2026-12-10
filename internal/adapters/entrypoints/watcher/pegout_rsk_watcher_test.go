@@ -173,6 +173,7 @@ func TestPegoutRskDepositWatcher_SendClaimed_Success(t *testing.T) {
 	f.escrow.EXPECT().GetPegOutQuote(retainedQuote.QuoteHash).Return(pegoutQuote, nil).Once()
 	f.escrow.EXPECT().GetPegOutState(retainedQuote.QuoteHash).Return(blockchain.EscrowedPegOutStateClaimed, nil).Once()
 	f.quoteRepository.EXPECT().GetRetainedQuote(mock.Anything, retainedQuote.QuoteHash).Return(&retainedQuote, nil).Once()
+	f.btcWallet.On("FindPaymentWithOpReturn", mock.Anything, pegoutQuote.Value, mock.Anything).Return(blockchain.BitcoinWalletPayment{}, false, nil).Once()
 	f.btcWallet.On("GetBalance").Return(entities.NewWei(10000), nil).Once()
 	f.btcWallet.On("CreateUnfundedTransactionWithOpReturn", mock.Anything, pegoutQuote.Value, mock.Anything).Return(rawTx, nil).Once()
 	f.pegoutContract.EXPECT().ValidatePegout(retainedQuote.QuoteHash, rawTx).Return(nil).Once()
