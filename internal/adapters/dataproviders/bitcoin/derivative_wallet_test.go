@@ -17,6 +17,7 @@ import (
 	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/chaincfg/chainhash"
+	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
 	"github.com/rsksmart/liquidity-provider-server/internal/adapters/dataproviders/bitcoin"
 	"github.com/rsksmart/liquidity-provider-server/internal/adapters/dataproviders/bitcoin/btcclient"
@@ -1376,4 +1377,138 @@ func mustCreateOutpoint(hash string, index uint32) wire.OutPoint {
 		panic(err)
 	}
 	return *wire.NewOutPoint(parsedHash, index)
+}
+
+const (
+	paidBlockHash = "000000000000000000017a1c47a9a7f3fd2d4b8e0a9c1c7ad7b0a2c7a0a8b1c2"
+	nextBlockHash = "00000000000000000002b9a7f2e1a3d6c5b4f8e7d6c5b4a3f2e1d0c9b8a7f6e5"
+)
+
+var paidQuoteHash = bytes.Repeat([]byte{0xab}, 32)
+
+// nolint:funlen
+func TestDerivativeWallet_FindPaymentWithOpReturn(t *testing.T) {
+	addressInfo := new(btcjson.GetAddressInfoResult)
+	require.NoError(t, addressInfo.UnmarshalJSON(rawExistingAddress))
+	rskAccount := test.OpenDerivativeWalletForTest(t, "derivative-wallet")
+	paymentValue := entities.NewWei(5_000_000_000_000_000)
+	paymentTx := newPaymentTx(t, testnetAddress, 500_000, paidQuoteHash)
+	paymentTxId := paymentTx.TxHash().String()
+
+	t.Run("finds a payment read in an earlier call", func(t *testing.T) {
+		client, wallet := newFindPaymentWallet(t, rskAccount, addressInfo)
+		client.EXPECT().ListSinceBlock((*chainhash.Hash)(nil)).Return(&btcjson.ListSinceBlockResult{
+			Transactions: []btcjson.ListTransactionsResult{{Category: "send", Address: testnetAddress, Amount: -0.005, TxID: paymentTxId}},
+			LastBlock:    paidBlockHash,
+		}, nil).Once()
+		client.EXPECT().ListSinceBlock(mustHash(t, paidBlockHash)).Return(&btcjson.ListSinceBlockResult{LastBlock: nextBlockHash}, nil).Once()
+		client.EXPECT().GetTransaction(mustHash(t, paymentTxId)).Return(&btcjson.GetTransactionResult{
+			Hex: serializeTx(t, paymentTx), Fee: -0.0001, Confirmations: 2,
+		}, nil).Once()
+
+		_, found, err := wallet.FindPaymentWithOpReturn(btcAddress, paymentValue, paidQuoteHash)
+		require.NoError(t, err)
+		require.False(t, found)
+		payment, found, err := wallet.FindPaymentWithOpReturn(testnetAddress, paymentValue, paidQuoteHash)
+		require.NoError(t, err)
+		require.True(t, found)
+		assert.Equal(t, blockchain.BitcoinWalletPayment{Hash: paymentTxId, Fee: entities.NewWei(100_000_000_000_000), Confirmations: 2}, payment)
+		client.AssertExpectations(t)
+	})
+
+	t.Run("matches only a payment with the quote hash in OP_RETURN", func(t *testing.T) {
+		client, wallet := newFindPaymentWallet(t, rskAccount, addressInfo)
+		otherTx := newPaymentTx(t, testnetAddress, 500_000, bytes.Repeat([]byte{0xcd}, 32))
+		client.EXPECT().ListSinceBlock((*chainhash.Hash)(nil)).Return(&btcjson.ListSinceBlockResult{
+			Transactions: []btcjson.ListTransactionsResult{
+				{Category: "send", Address: testnetAddress, Amount: -0.005, TxID: otherTx.TxHash().String()},
+				{Category: "receive", Address: testnetAddress, Amount: 0.005, TxID: paymentTxId},
+				{Category: "send", Amount: -0.005, TxID: paymentTxId},
+			},
+			LastBlock: paidBlockHash,
+		}, nil).Once()
+		client.EXPECT().GetTransaction(mustHash(t, otherTx.TxHash().String())).Return(&btcjson.GetTransactionResult{Hex: serializeTx(t, otherTx)}, nil).Once()
+
+		_, found, err := wallet.FindPaymentWithOpReturn(testnetAddress, paymentValue, paidQuoteHash)
+		require.NoError(t, err)
+		require.False(t, found)
+		client.AssertExpectations(t)
+	})
+
+	t.Run("looks up the rounded-up satoshi amount the payment sends", func(t *testing.T) {
+		client, wallet := newFindPaymentWallet(t, rskAccount, addressInfo)
+		client.EXPECT().ListSinceBlock((*chainhash.Hash)(nil)).Return(&btcjson.ListSinceBlockResult{
+			Transactions: []btcjson.ListTransactionsResult{{Category: "send", Address: testnetAddress, Amount: -0.005, TxID: paymentTxId}},
+			LastBlock:    paidBlockHash,
+		}, nil).Once()
+		client.EXPECT().GetTransaction(mustHash(t, paymentTxId)).Return(&btcjson.GetTransactionResult{Hex: serializeTx(t, paymentTx), Confirmations: -1}, nil).Once()
+
+		halfSatoshiBelow := entities.NewWei(4_999_999_995_000_000)
+		payment, found, err := wallet.FindPaymentWithOpReturn(testnetAddress, halfSatoshiBelow, paidQuoteHash)
+		require.NoError(t, err)
+		require.True(t, found)
+		assert.Equal(t, int64(-1), payment.Confirmations)
+		client.AssertExpectations(t)
+	})
+
+	t.Run("reads from the same block again after listsinceblock fails", func(t *testing.T) {
+		client, wallet := newFindPaymentWallet(t, rskAccount, addressInfo)
+		client.EXPECT().ListSinceBlock((*chainhash.Hash)(nil)).Return(nil, assert.AnError).Once()
+		client.EXPECT().ListSinceBlock((*chainhash.Hash)(nil)).Return(&btcjson.ListSinceBlockResult{LastBlock: paidBlockHash}, nil).Once()
+
+		_, _, err := wallet.FindPaymentWithOpReturn(testnetAddress, paymentValue, paidQuoteHash)
+		require.ErrorIs(t, err, assert.AnError)
+		_, found, err := wallet.FindPaymentWithOpReturn(testnetAddress, paymentValue, paidQuoteHash)
+		require.NoError(t, err)
+		require.False(t, found)
+		client.AssertExpectations(t)
+	})
+
+	t.Run("returns the error when gettransaction fails", func(t *testing.T) {
+		client, wallet := newFindPaymentWallet(t, rskAccount, addressInfo)
+		client.EXPECT().ListSinceBlock((*chainhash.Hash)(nil)).Return(&btcjson.ListSinceBlockResult{
+			Transactions: []btcjson.ListTransactionsResult{{Category: "send", Address: testnetAddress, Amount: -0.005, TxID: paymentTxId}},
+			LastBlock:    paidBlockHash,
+		}, nil).Once()
+		client.EXPECT().GetTransaction(mustHash(t, paymentTxId)).Return(nil, assert.AnError).Once()
+
+		_, found, err := wallet.FindPaymentWithOpReturn(testnetAddress, paymentValue, paidQuoteHash)
+		require.ErrorIs(t, err, assert.AnError)
+		require.False(t, found)
+	})
+}
+
+func newFindPaymentWallet(t *testing.T, rskAccount *account.RskAccount, addressInfo *btcjson.GetAddressInfoResult) (*mocks.ClientAdapterMock, blockchain.BitcoinWallet) {
+	client := &mocks.ClientAdapterMock{}
+	client.On("GetWalletInfo").Return(&btcjson.GetWalletInfoResult{WalletName: bitcoin.DerivativeWalletId, Scanning: btcjson.ScanningOrFalse{Value: false}}, nil)
+	client.On("GetAddressInfo", btcAddress).Return(addressInfo, nil).Once()
+	wallet, err := bitcoin.NewDerivativeWallet(bitcoin.NewWalletConnection(&chaincfg.TestNet3Params, client, bitcoin.DerivativeWalletId), rskAccount)
+	require.NoError(t, err)
+	return client, wallet
+}
+
+func newPaymentTx(t *testing.T, address string, satoshis int64, quoteHash []byte) *wire.MsgTx {
+	decoded, err := btcutil.DecodeAddress(address, &chaincfg.TestNet3Params)
+	require.NoError(t, err)
+	paymentScript, err := txscript.PayToAddrScript(decoded)
+	require.NoError(t, err)
+	opReturnScript, err := txscript.NullDataScript(quoteHash)
+	require.NoError(t, err)
+	tx := wire.NewMsgTx(wire.TxVersion)
+	tx.AddTxIn(wire.NewTxIn(wire.NewOutPoint(&chainhash.Hash{0x01}, 0), nil, nil))
+	tx.AddTxOut(wire.NewTxOut(satoshis, paymentScript))
+	tx.AddTxOut(wire.NewTxOut(0, opReturnScript))
+	return tx
+}
+
+func serializeTx(t *testing.T, tx *wire.MsgTx) string {
+	var buf bytes.Buffer
+	require.NoError(t, tx.Serialize(&buf))
+	return hex.EncodeToString(buf.Bytes())
+}
+
+func mustHash(t *testing.T, hash string) *chainhash.Hash {
+	parsed, err := chainhash.NewHashFromStr(hash)
+	require.NoError(t, err)
+	return parsed
 }

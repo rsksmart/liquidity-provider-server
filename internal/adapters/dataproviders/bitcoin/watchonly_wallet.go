@@ -128,6 +128,10 @@ func (wallet *WatchOnlyWallet) GetUnspentOutputs(addresses []string) ([]blockcha
 	return getUnspentOutputs(addresses, wallet.conn.NetworkParams, wallet.conn.client)
 }
 
+func (wallet *WatchOnlyWallet) FindPaymentWithOpReturn(address string, value *entities.Wei, opReturnContent []byte) (payment blockchain.BitcoinWalletPayment, found bool, err error) {
+	return blockchain.BitcoinWalletPayment{}, false, errors.New("cannot search payments of a watch-only wallet since it does not send payments")
+}
+
 func (wallet *WatchOnlyWallet) Address() string {
 	log.Warn("Trying to get main address from a watch-only wallet")
 	return ""
