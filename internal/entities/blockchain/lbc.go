@@ -41,6 +41,7 @@ var (
 	InsufficientConfirmationsError = errors.New("deposit without enough confirmations")
 	UnableToGetConfirmationsError  = errors.New("bridge unable to get the deposit confirmations")
 	IncorrectFrontingError         = errors.New("fronted value does not match the contract")
+	GasFeeTooHighError             = errors.New("gas fee above the amount left after the fee")
 	BridgeRejectedPegInError       = errors.New("bridge rejected the pegin")
 	PegInRequestNotFoundError      = errors.New("pegin request event not found")
 )
@@ -60,6 +61,8 @@ type PegInRequestedEvent struct {
 	Amount      *entities.Wei
 	NetToUser   *entities.Wei
 	CallSuccess bool
+	Destination string
+	GasFee      *entities.Wei
 }
 
 type ResolvePegInParams struct {
@@ -145,7 +148,7 @@ type PeginContract interface {
 	GetAddress() string
 	GetBalance(address string) (*entities.Wei, error)
 	Withdraw(amount *entities.Wei) error
-	SimulateRequestPegIn(txConfig TransactionConfig, params RequestPegInParams) error
+	RequiredPegInFronting(txConfig TransactionConfig, params RequestPegInParams) (*entities.Wei, error)
 	EstimateRequestPegInGas(txConfig TransactionConfig, params RequestPegInParams) (uint64, error)
 	RequestPegIn(txConfig TransactionConfig, params RequestPegInParams) (TransactionReceipt, error)
 	PegInRequestedEvent(receipt TransactionReceipt) (PegInRequestedEvent, error)
