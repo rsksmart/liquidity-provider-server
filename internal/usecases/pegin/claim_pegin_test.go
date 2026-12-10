@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"math/big"
 	"sync"
 	"testing"
@@ -144,7 +145,7 @@ func newClaimPegInFixtures() *claimPegInFixtures {
 	return newClaimPegInFixturesWithRetryInterval(time.Hour)
 }
 
-func newClaimPegInFixturesWithRetryInterval(belowMinimumRetryInterval time.Duration) *claimPegInFixtures {
+func newClaimPegInFixturesWithRetryInterval(recheckInterval time.Duration) *claimPegInFixtures {
 	f := &claimPegInFixtures{
 		claims:         &mocks.PegInClaimRepositoryMock{},
 		pegIn:          &mocks.PeginContractMock{},
@@ -166,7 +167,7 @@ func newClaimPegInFixturesWithRetryInterval(belowMinimumRetryInterval time.Durat
 		crypto.Keccak256,
 		f.liquidityMutex,
 		f.walletMutex,
-		belowMinimumRetryInterval,
+		recheckInterval,
 		f.provider,
 		claimMiningWait,
 	)
@@ -677,8 +678,9 @@ func TestClaimPegInUseCase_Run_SkipsDepositBelowMinimumWithoutReadsUntilRetryInt
 	f.expectBelowMinimumCheck()
 	require.NoError(t, f.run())
 
-	defer test.AssertLogContains(t, pegin.LogPegInClaimWaitingBelowMinimum(claimRskAddress, claimDepositTxID, time.Hour))()
+	waiting := test.AssertLogContains(t, pegin.LogPegInClaimWaitingRecheck(claimRskAddress, claimDepositTxID, time.Hour))
 	require.NoError(t, f.run())
+	assert.True(t, waiting())
 	f.assertExpectations(t)
 }
 
@@ -1145,6 +1147,91 @@ func TestClaimPegInUseCase_Run_KeepsTheLocalPegInIdWhenTheEventDiffers(t *testin
 	assert.Equal(t, claimPegInID, updated.PegInID)
 	assert.Equal(t, rootstock.PegInClaimClaimed, updated.State)
 	f.assertExpectations(t)
+}
+
+const claimDestinationContract = "0x5B38Da6a701c568545dCfcB03FcB875f56beddC4"
+
+func TestClaimPegInUseCase_Run_RecordsTheContractCallOfADeposit(t *testing.T) {
+	cases := []struct {
+		name        string
+		callSuccess bool
+	}{
+		{name: "successful call", callSuccess: true},
+		{name: "failed call", callSuccess: false},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			f := newClaimPegInFixtures()
+			f.expectSubmittedClaim()
+			f.expectSend(claimReceipt(), nil)
+			event := claimEvent(testCase.callSuccess, claimPegInID)
+			event.Destination = claimDestinationContract
+			f.expectEvent(event, nil)
+			updated := f.expectUpdate(nil)
+			logs := test.LogContains(t, pegin.LogPegInClaimCalledContract(claimDepositTxID, claimTxHash, claimDestinationContract))
+
+			require.NoError(t, f.run())
+			assert.True(t, logs())
+			claimed := expectedClaim(rootstock.PegInClaimClaimed, *updated)
+			claimed.TxHash = claimTxHash
+			claimed.CallSuccess = testCase.callSuccess
+			assert.Equal(t, claimed, *updated)
+			f.assertExpectations(t)
+		})
+	}
+}
+
+func TestClaimPegInUseCase_Run_NamesTheContractAFailedCallPaid(t *testing.T) {
+	f := newClaimPegInFixtures()
+	f.expectSubmittedClaim()
+	f.expectSend(claimReceipt(), nil)
+	event := claimEvent(false, claimPegInID)
+	event.Destination = claimDestinationContract
+	f.expectEvent(event, nil)
+	f.expectUpdate(nil)
+	logged := test.AssertLogContains(t, "level=warning msg=\""+pegin.LogPegInClaimUserPaymentFailed(claimDestinationContract, claimDepositTxID, claimTxHash))
+
+	require.NoError(t, f.run())
+	assert.True(t, logged())
+	f.assertExpectations(t)
+}
+
+func TestClaimPegInUseCase_Run_DoesNotLogAContractCallForAPaymentToTheUser(t *testing.T) {
+	f := newClaimPegInFixtures()
+	f.expectSubmittedClaim()
+	f.expectSend(claimReceipt(), nil)
+	f.expectEvent(claimEvent(true, claimPegInID), nil)
+	f.expectUpdate(nil)
+	logs := test.LogContains(t, "called contract")
+
+	require.NoError(t, f.run())
+	assert.False(t, logs())
+	f.assertExpectations(t)
+}
+
+func TestClaimPegInUseCase_Run_SkipsDepositsWhoseCallDataTheContractRejectsUntilTheRetryInterval(t *testing.T) {
+	cases := []error{
+		fmt.Errorf("%w: WrongMagic", blockchain.InvalidOpReturnError),
+		fmt.Errorf("%w: 600000 requested, 500000 allowed", blockchain.CallGasOutOfRangeError),
+	}
+	for _, rejection := range cases {
+		t.Run(rejection.Error(), func(t *testing.T) {
+			log.SetLevel(log.DebugLevel)
+			f := newClaimPegInFixturesWithRetryInterval(time.Hour)
+			f.expectPreparedClaim()
+			f.expectFronting(nil, rejection)
+			rejected := test.AssertLogContains(t, "level=info msg=\""+pegin.LogPegInClaimRejectedDeposit(claimRskAddress, claimDepositTxID, rejection))
+
+			require.NoError(t, f.run())
+			assert.True(t, rejected())
+			waiting := test.AssertLogContains(t, pegin.LogPegInClaimWaitingRecheck(claimRskAddress, claimDepositTxID, time.Hour))
+			require.NoError(t, f.run())
+			assert.True(t, waiting())
+			f.pegIn.AssertNumberOfCalls(t, "RequiredPegInFronting", 1)
+			f.claims.AssertNotCalled(t, "Add", mock.Anything, mock.Anything)
+			f.assertExpectations(t)
+		})
+	}
 }
 
 func TestClaimPegInUseCase_Run_RecordsAFailedUserPayment(t *testing.T) {
