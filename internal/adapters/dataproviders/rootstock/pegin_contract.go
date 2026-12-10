@@ -25,6 +25,8 @@ const (
 	pegInResolvedDataSize       = 128
 )
 
+var opReturnFaults = []string{"None", "BadPush", "TooShort", "WrongMagic", "WrongVersion", "ZeroDestination"}
+
 type pegInFunction struct {
 	logName      string
 	errorPrefix  string
@@ -42,6 +44,9 @@ var requestPegInFunction = pegInFunction{
 		"UnableToGetConfirmations":  blockchain.UnableToGetConfirmationsError,
 		"IncorrectFronting":         blockchain.IncorrectFrontingError,
 		"GasFeeTooHigh":             blockchain.GasFeeTooHighError,
+		"InvalidOpReturn":           blockchain.InvalidOpReturnError,
+		"CallGasOutOfRange":         blockchain.CallGasOutOfRangeError,
+		"InsufficientCallGas":       blockchain.InsufficientCallGasError,
 		"EnforcedPause":             blockchain.ContractPausedError,
 	},
 }
@@ -191,7 +196,7 @@ func (peginContract *peginContractImpl) RequiredPegInFronting(
 	if incorrectFronting, isIncorrectFronting := peginContract.decodedRevert(callErr).(*commitFirst.PeginCommitFirstContractIncorrectFronting); isIncorrectFronting {
 		return entities.NewBigWei(incorrectFronting.Expected), nil
 	}
-	return nil, peginContract.pegInRevertError(requestPegInFunction, callErr)
+	return nil, peginContract.requestPegInRevertError(callErr)
 }
 
 func (peginContract *peginContractImpl) decodedRevert(callErr error) any {
@@ -206,6 +211,24 @@ func (peginContract *peginContractImpl) decodedRevert(callErr error) any {
 	return revert
 }
 
+func (peginContract *peginContractImpl) requestPegInRevertError(callErr error) error {
+	switch revert := peginContract.decodedRevert(callErr).(type) {
+	case *commitFirst.PeginCommitFirstContractInvalidOpReturn:
+		return fmt.Errorf("%w: %s", blockchain.InvalidOpReturnError, opReturnFaultName(revert.Fault))
+	case *commitFirst.PeginCommitFirstContractCallGasOutOfRange:
+		return fmt.Errorf("%w: %v requested, %v allowed", blockchain.CallGasOutOfRangeError, revert.MaxGasLimit, revert.MaxCallGas)
+	default:
+		return peginContract.pegInRevertError(requestPegInFunction, callErr)
+	}
+}
+
+func opReturnFaultName(fault uint8) string {
+	if int(fault) < len(opReturnFaults) {
+		return opReturnFaults[fault]
+	}
+	return fmt.Sprintf("fault %d", fault)
+}
+
 func (peginContract *peginContractImpl) EstimateRequestPegInGas(
 	txConfig blockchain.TransactionConfig,
 	params blockchain.RequestPegInParams,
@@ -214,14 +237,20 @@ func (peginContract *peginContractImpl) EstimateRequestPegInGas(
 	if err != nil {
 		return 0, err
 	}
-	estimated, err := peginContract.client.EstimateGas(
-		context.Background(),
-		peginContract.pegInCallMsg(callData, txConfig.Value.AsBigInt(), txConfig.GasPrice.AsBigInt()),
-	)
+	callMsg := peginContract.pegInCallMsg(callData, txConfig.Value.AsBigInt(), txConfig.GasPrice.AsBigInt())
+	estimated, err := peginContract.client.EstimateGas(context.Background(), callMsg)
 	if err != nil {
-		return 0, peginContract.pegInRevertError(requestPegInFunction, err)
+		return 0, peginContract.requestPegInRevertError(err)
 	}
-	return estimated * requestPegInGasLimitPercent / 100, nil
+	callMsg.Gas = estimated * requestPegInGasLimitPercent / 100
+	_, callErr := peginContract.client.CallContract(context.Background(), callMsg, nil)
+	if insufficient, isInsufficient := peginContract.decodedRevert(callErr).(*commitFirst.PeginCommitFirstContractInsufficientCallGas); isInsufficient {
+		return callMsg.Gas + new(big.Int).Sub(insufficient.Required, insufficient.GasLeft).Uint64(), nil
+	}
+	if callErr != nil {
+		return 0, peginContract.requestPegInRevertError(callErr)
+	}
+	return callMsg.Gas, nil
 }
 
 func (peginContract *peginContractImpl) RequestPegIn(

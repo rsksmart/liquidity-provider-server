@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"math/big"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,7 +23,11 @@ var DepositOutputNotFoundError = errors.New("the deposit has no output paying th
 
 var errPegInClaimSkipped = errors.New("pegin claim skipped")
 
-var errPegInClaimBelowMinimum = fmt.Errorf("%w: deposit below the minimum", errPegInClaimSkipped)
+var errPegInClaimRecheckLater = fmt.Errorf("%w: recheck later", errPegInClaimSkipped)
+
+var errPegInClaimBelowMinimum = fmt.Errorf("%w: deposit below the minimum", errPegInClaimRecheckLater)
+
+var errPegInClaimRejected = fmt.Errorf("%w: deposit rejected by the PegIn contract", errPegInClaimRecheckLater)
 
 var skippedDryRunErrors = []error{
 	blockchain.PegInBelowMinimumError,
@@ -43,18 +48,18 @@ type pegInDeposit struct {
 }
 
 type ClaimPegInUseCase struct {
-	claims                    rootstock.PegInClaimRepository
-	contracts                 blockchain.RskContracts
-	rpc                       blockchain.Rpc
-	rskWallet                 blockchain.RootstockWallet
-	hashFunction              entities.HashFunction
-	peginLiquidityMutex       sync.Locker
-	rskWalletMutex            sync.Locker
-	belowMinimumRetryInterval time.Duration
-	belowMinimumRetryAt       map[pegInDeposit]time.Time
-	belowMinimumMutex         sync.Mutex
-	provider                  liquidity_provider.LiquidityProvider
-	miningWait                time.Duration
+	claims              rootstock.PegInClaimRepository
+	contracts           blockchain.RskContracts
+	rpc                 blockchain.Rpc
+	rskWallet           blockchain.RootstockWallet
+	hashFunction        entities.HashFunction
+	peginLiquidityMutex sync.Locker
+	rskWalletMutex      sync.Locker
+	recheckInterval     time.Duration
+	recheckAt           map[pegInDeposit]time.Time
+	recheckMutex        sync.Mutex
+	provider            liquidity_provider.LiquidityProvider
+	miningWait          time.Duration
 }
 
 func NewClaimPegInUseCase(
@@ -65,22 +70,22 @@ func NewClaimPegInUseCase(
 	hashFunction entities.HashFunction,
 	peginLiquidityMutex sync.Locker,
 	rskWalletMutex sync.Locker,
-	belowMinimumRetryInterval time.Duration,
+	recheckInterval time.Duration,
 	provider liquidity_provider.LiquidityProvider,
 	miningWait time.Duration,
 ) *ClaimPegInUseCase {
 	return &ClaimPegInUseCase{
-		claims:                    claims,
-		contracts:                 contracts,
-		rpc:                       rpc,
-		rskWallet:                 rskWallet,
-		hashFunction:              hashFunction,
-		peginLiquidityMutex:       peginLiquidityMutex,
-		rskWalletMutex:            rskWalletMutex,
-		belowMinimumRetryInterval: belowMinimumRetryInterval,
-		belowMinimumRetryAt:       make(map[pegInDeposit]time.Time),
-		provider:                  provider,
-		miningWait:                miningWait,
+		claims:              claims,
+		contracts:           contracts,
+		rpc:                 rpc,
+		rskWallet:           rskWallet,
+		hashFunction:        hashFunction,
+		peginLiquidityMutex: peginLiquidityMutex,
+		rskWalletMutex:      rskWalletMutex,
+		recheckInterval:     recheckInterval,
+		recheckAt:           make(map[pegInDeposit]time.Time),
+		provider:            provider,
+		miningWait:          miningWait,
 	}
 }
 
@@ -128,12 +133,12 @@ func (request pegInClaimRequest) newClaim(state rootstock.PegInClaimState) roots
 }
 
 func (useCase *ClaimPegInUseCase) Run(ctx context.Context, watch rootstock.PegInWatch, depositTxID string) error {
-	if useCase.waitsBelowMinimum(watch.RskAddress, depositTxID) {
+	if useCase.waitsForRecheck(watch.RskAddress, depositTxID) {
 		return nil
 	}
 	request, err := useCase.prepareClaim(ctx, watch, depositTxID)
-	if errors.Is(err, errPegInClaimBelowMinimum) {
-		useCase.scheduleBelowMinimumRecheck(watch.RskAddress, depositTxID)
+	if errors.Is(err, errPegInClaimRecheckLater) {
+		useCase.scheduleRecheck(watch.RskAddress, depositTxID)
 	} else if errors.Is(err, blockchain.PegInAlreadyProcessedError) {
 		err = useCase.addOnChainClaim(ctx, request)
 	} else if err == nil {
@@ -145,26 +150,26 @@ func (useCase *ClaimPegInUseCase) Run(ctx context.Context, watch rootstock.PegIn
 	return usecases.WrapUseCaseError(usecases.ClaimPegInId, err)
 }
 
-func (useCase *ClaimPegInUseCase) waitsBelowMinimum(rskAddress, depositTxID string) bool {
-	useCase.belowMinimumMutex.Lock()
-	defer useCase.belowMinimumMutex.Unlock()
-	retryAt := useCase.belowMinimumRetryAt[pegInDeposit{rskAddress: rskAddress, depositTxID: depositTxID}]
+func (useCase *ClaimPegInUseCase) waitsForRecheck(rskAddress, depositTxID string) bool {
+	useCase.recheckMutex.Lock()
+	defer useCase.recheckMutex.Unlock()
+	retryAt := useCase.recheckAt[pegInDeposit{rskAddress: rskAddress, depositTxID: depositTxID}]
 	if time.Now().Before(retryAt) {
-		log.Debug(LogPegInClaimWaitingBelowMinimum(rskAddress, depositTxID, useCase.belowMinimumRetryInterval))
+		log.Debug(LogPegInClaimWaitingRecheck(rskAddress, depositTxID, useCase.recheckInterval))
 		return true
 	}
 	return false
 }
 
-func (useCase *ClaimPegInUseCase) scheduleBelowMinimumRecheck(rskAddress, depositTxID string) {
-	useCase.belowMinimumMutex.Lock()
-	defer useCase.belowMinimumMutex.Unlock()
+func (useCase *ClaimPegInUseCase) scheduleRecheck(rskAddress, depositTxID string) {
+	useCase.recheckMutex.Lock()
+	defer useCase.recheckMutex.Unlock()
 	now := time.Now()
-	maps.DeleteFunc(useCase.belowMinimumRetryAt, func(_ pegInDeposit, retryAt time.Time) bool {
+	maps.DeleteFunc(useCase.recheckAt, func(_ pegInDeposit, retryAt time.Time) bool {
 		return !now.Before(retryAt)
 	})
 	deposit := pegInDeposit{rskAddress: rskAddress, depositTxID: depositTxID}
-	useCase.belowMinimumRetryAt[deposit] = now.Add(useCase.belowMinimumRetryInterval)
+	useCase.recheckAt[deposit] = now.Add(useCase.recheckInterval)
 }
 
 func (useCase *ClaimPegInUseCase) prepareClaim(
@@ -392,6 +397,10 @@ func (useCase *ClaimPegInUseCase) requiredFronting(request pegInClaimRequest) (p
 		log.Warn(LogPegInClaimGasFeeTooHigh(request.watch.RskAddress, request.depositTxID, request.gasPrice))
 		return pegInClaimAmounts{}, errPegInClaimSkipped
 	}
+	if errors.Is(err, blockchain.InvalidOpReturnError) || errors.Is(err, blockchain.CallGasOutOfRangeError) {
+		log.Info(LogPegInClaimRejectedDeposit(request.watch.RskAddress, request.depositTxID, err))
+		return pegInClaimAmounts{}, errPegInClaimRejected
+	}
 	for _, skipped := range skippedDryRunErrors {
 		if errors.Is(err, skipped) {
 			log.Debug(LogPegInClaimNotClaimable(request.watch.RskAddress, request.depositTxID, err))
@@ -580,7 +589,10 @@ func (useCase *ClaimPegInUseCase) logClaimed(claim rootstock.PegInClaim, event b
 	if event.PegInID != claim.PegInID {
 		log.Error(LogPegInClaimIdMismatch(claim.DepositTxID, claim.PegInID, event.PegInID))
 	}
+	if !strings.EqualFold(event.Destination, claim.RskAddress) {
+		log.Info(LogPegInClaimCalledContract(claim.DepositTxID, claim.TxHash, event.Destination))
+	}
 	if !event.CallSuccess {
-		log.Warn(LogPegInClaimUserPaymentFailed(claim.RskAddress, claim.DepositTxID, claim.TxHash))
+		log.Warn(LogPegInClaimUserPaymentFailed(event.Destination, claim.DepositTxID, claim.TxHash))
 	}
 }
