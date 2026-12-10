@@ -188,23 +188,22 @@ func (peginContract *peginContractImpl) RequiredPegInFronting(
 	if callErr == nil {
 		return txConfig.Value, nil
 	}
-	if expected, found := peginContract.expectedFronting(callErr); found {
-		return expected, nil
+	if incorrectFronting, isIncorrectFronting := peginContract.decodedRevert(callErr).(*commitFirst.PeginCommitFirstContractIncorrectFronting); isIncorrectFronting {
+		return entities.NewBigWei(incorrectFronting.Expected), nil
 	}
 	return nil, peginContract.pegInRevertError(requestPegInFunction, callErr)
 }
 
-func (peginContract *peginContractImpl) expectedFronting(callErr error) (expected *entities.Wei, found bool) {
+func (peginContract *peginContractImpl) decodedRevert(callErr error) any {
 	data, err := revertData(callErr)
 	if err != nil || len(data) < errorSelectorSize {
-		return nil, false
+		return nil
 	}
 	revert, err := peginContract.commitFirst.UnpackError(data)
-	incorrectFronting, isIncorrectFronting := revert.(*commitFirst.PeginCommitFirstContractIncorrectFronting)
-	if err != nil || !isIncorrectFronting {
-		return nil, false
+	if err != nil {
+		return nil
 	}
-	return entities.NewBigWei(incorrectFronting.Expected), true
+	return revert
 }
 
 func (peginContract *peginContractImpl) EstimateRequestPegInGas(
