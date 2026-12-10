@@ -560,3 +560,14 @@ func TestWatchOnlyWallet_CreateUnfundedTransactionWithOpReturn(t *testing.T) {
 	require.ErrorContains(t, err, "cannot create transactions from a watch-only wallet")
 	require.Nil(t, result)
 }
+
+func TestWatchOnlyWallet_FindPaymentWithOpReturn(t *testing.T) {
+	client := &mocks.ClientAdapterMock{}
+	client.On("GetWalletInfo").Return(&btcjson.GetWalletInfoResult{PrivateKeysEnabled: false}, nil).Once()
+	wallet, err := bitcoin.NewWatchOnlyWallet(bitcoin.NewWalletConnection(&chaincfg.TestNet3Params, client, bitcoin.PeginWalletId))
+	require.NoError(t, err)
+	payment, found, err := wallet.FindPaymentWithOpReturn("address", nil, nil)
+	require.ErrorContains(t, err, "cannot search payments of a watch-only wallet")
+	require.False(t, found)
+	require.Empty(t, payment)
+}

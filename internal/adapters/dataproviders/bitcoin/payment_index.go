@@ -7,7 +7,6 @@ import (
 	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/chaincfg/chainhash"
 	"github.com/rsksmart/liquidity-provider-server/internal/adapters/dataproviders/bitcoin/btcclient"
-	"github.com/rsksmart/liquidity-provider-server/internal/entities"
 )
 
 const walletSendCategory = "send"
@@ -69,10 +68,4 @@ func (index *paymentIndex) add(entry btcjson.ListTransactionsResult) error {
 // a fee of -0.0001 means the wallet paid 0.0001 BTC.
 func sentAmount(btc float64) (btcutil.Amount, error) {
 	return btcutil.NewAmount(-btc)
-}
-
-// paymentAmount is the amount a payment of value sends, so the index finds the payment by the same number.
-func paymentAmount(value *entities.Wei) btcutil.Amount {
-	satoshis, _ := value.ToSatoshi().Float64()
-	return btcutil.Amount(satoshis)
 }
