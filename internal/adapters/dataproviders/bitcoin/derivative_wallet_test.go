@@ -423,13 +423,7 @@ func testGetUnspentOutputs(t *testing.T, rskAccount *account.RskAccount, address
 	})
 
 	t.Run("Returns an error when the wallet cannot be reloaded", func(t *testing.T) {
-		client := mocks.NewClientAdapterMock(t)
-		client.EXPECT().GetWalletInfo().Return(&btcjson.GetWalletInfoResult{WalletName: bitcoin.DerivativeWalletId, Scanning: btcjson.ScanningOrFalse{Value: false}}, nil).Once()
-		client.EXPECT().GetAddressInfo(btcAddress).Return(addressInfo, nil).Once()
-		client.EXPECT().GetWalletInfo().Return(nil, assert.AnError).Once()
-		client.EXPECT().LoadWallet(bitcoin.DerivativeWalletId).Return(nil, assert.AnError).Once()
-		wallet, err := bitcoin.NewDerivativeWallet(bitcoin.NewWalletConnection(&chaincfg.TestNet3Params, client, bitcoin.DerivativeWalletId), rskAccount)
-		require.NoError(t, err)
+		wallet := newUnloadableDerivativeWallet(t, rskAccount, addressInfo)
 
 		outputs, err := wallet.GetUnspentOutputs([]string{testnetAddress})
 
@@ -1397,10 +1391,7 @@ func TestDerivativeWallet_FindPaymentWithOpReturn(t *testing.T) {
 
 	t.Run("finds a payment read in an earlier call", func(t *testing.T) {
 		client, wallet := newFindPaymentWallet(t, rskAccount, addressInfo)
-		client.EXPECT().ListSinceBlock((*chainhash.Hash)(nil)).Return(&btcjson.ListSinceBlockResult{
-			Transactions: []btcjson.ListTransactionsResult{{Category: "send", Address: testnetAddress, Amount: -0.005, TxID: paymentTxId}},
-			LastBlock:    paidBlockHash,
-		}, nil).Once()
+		client.EXPECT().ListSinceBlock((*chainhash.Hash)(nil)).Return(oneSendSinceBlock(paymentTxId), nil).Once()
 		client.EXPECT().ListSinceBlock(mustHash(t, paidBlockHash)).Return(&btcjson.ListSinceBlockResult{LastBlock: nextBlockHash}, nil).Once()
 		client.EXPECT().GetTransaction(mustHash(t, paymentTxId)).Return(&btcjson.GetTransactionResult{
 			Hex: serializeTx(t, paymentTx), Fee: -0.0001, Confirmations: 2,
@@ -1437,10 +1428,7 @@ func TestDerivativeWallet_FindPaymentWithOpReturn(t *testing.T) {
 
 	t.Run("looks up the rounded-up satoshi amount the payment sends", func(t *testing.T) {
 		client, wallet := newFindPaymentWallet(t, rskAccount, addressInfo)
-		client.EXPECT().ListSinceBlock((*chainhash.Hash)(nil)).Return(&btcjson.ListSinceBlockResult{
-			Transactions: []btcjson.ListTransactionsResult{{Category: "send", Address: testnetAddress, Amount: -0.005, TxID: paymentTxId}},
-			LastBlock:    paidBlockHash,
-		}, nil).Once()
+		client.EXPECT().ListSinceBlock((*chainhash.Hash)(nil)).Return(oneSendSinceBlock(paymentTxId), nil).Once()
 		client.EXPECT().GetTransaction(mustHash(t, paymentTxId)).Return(&btcjson.GetTransactionResult{Hex: serializeTx(t, paymentTx), Confirmations: -1}, nil).Once()
 
 		halfSatoshiBelow := entities.NewWei(4_999_999_995_000_000)
@@ -1466,14 +1454,30 @@ func TestDerivativeWallet_FindPaymentWithOpReturn(t *testing.T) {
 
 	t.Run("returns the error when gettransaction fails", func(t *testing.T) {
 		client, wallet := newFindPaymentWallet(t, rskAccount, addressInfo)
-		client.EXPECT().ListSinceBlock((*chainhash.Hash)(nil)).Return(&btcjson.ListSinceBlockResult{
-			Transactions: []btcjson.ListTransactionsResult{{Category: "send", Address: testnetAddress, Amount: -0.005, TxID: paymentTxId}},
-			LastBlock:    paidBlockHash,
-		}, nil).Once()
+		client.EXPECT().ListSinceBlock((*chainhash.Hash)(nil)).Return(oneSendSinceBlock(paymentTxId), nil).Once()
 		client.EXPECT().GetTransaction(mustHash(t, paymentTxId)).Return(nil, assert.AnError).Once()
 
 		_, found, err := wallet.FindPaymentWithOpReturn(testnetAddress, paymentValue, paidQuoteHash)
 		require.ErrorIs(t, err, assert.AnError)
+		require.False(t, found)
+		client.AssertExpectations(t)
+	})
+
+	t.Run("returns the error when the wallet cannot be reloaded", func(t *testing.T) {
+		wallet := newUnloadableDerivativeWallet(t, rskAccount, addressInfo)
+
+		_, found, err := wallet.FindPaymentWithOpReturn(testnetAddress, paymentValue, paidQuoteHash)
+
+		require.ErrorIs(t, err, assert.AnError)
+		require.False(t, found)
+	})
+
+	t.Run("returns the error when the OP_RETURN content does not fit in a null-data script", func(t *testing.T) {
+		_, wallet := newFindPaymentWallet(t, rskAccount, addressInfo)
+
+		_, found, err := wallet.FindPaymentWithOpReturn(testnetAddress, paymentValue, make([]byte, txscript.MaxDataCarrierSize+1))
+
+		require.Error(t, err)
 		require.False(t, found)
 	})
 }
@@ -1485,6 +1489,26 @@ func newFindPaymentWallet(t *testing.T, rskAccount *account.RskAccount, addressI
 	wallet, err := bitcoin.NewDerivativeWallet(bitcoin.NewWalletConnection(&chaincfg.TestNet3Params, client, bitcoin.DerivativeWalletId), rskAccount)
 	require.NoError(t, err)
 	return client, wallet
+}
+
+// newUnloadableDerivativeWallet starts a wallet normally, then makes bitcoind report it as not loaded
+// and fail to load it again on the next call.
+func newUnloadableDerivativeWallet(t *testing.T, rskAccount *account.RskAccount, addressInfo *btcjson.GetAddressInfoResult) blockchain.BitcoinWallet {
+	client := mocks.NewClientAdapterMock(t)
+	client.EXPECT().GetWalletInfo().Return(&btcjson.GetWalletInfoResult{WalletName: bitcoin.DerivativeWalletId, Scanning: btcjson.ScanningOrFalse{Value: false}}, nil).Once()
+	client.EXPECT().GetAddressInfo(btcAddress).Return(addressInfo, nil).Once()
+	client.EXPECT().GetWalletInfo().Return(nil, assert.AnError).Once()
+	client.EXPECT().LoadWallet(bitcoin.DerivativeWalletId).Return(nil, assert.AnError).Once()
+	wallet, err := bitcoin.NewDerivativeWallet(bitcoin.NewWalletConnection(&chaincfg.TestNet3Params, client, bitcoin.DerivativeWalletId), rskAccount)
+	require.NoError(t, err)
+	return wallet
+}
+
+func oneSendSinceBlock(txid string) *btcjson.ListSinceBlockResult {
+	return &btcjson.ListSinceBlockResult{
+		Transactions: []btcjson.ListTransactionsResult{{Category: "send", Address: testnetAddress, Amount: -0.005, TxID: txid}},
+		LastBlock:    paidBlockHash,
+	}
 }
 
 func newPaymentTx(t *testing.T, address string, satoshis int64, quoteHash []byte) *wire.MsgTx {

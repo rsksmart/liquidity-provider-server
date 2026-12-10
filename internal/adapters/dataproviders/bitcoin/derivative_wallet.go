@@ -37,6 +37,12 @@ type DerivativeWallet struct {
 	sentPayments paymentIndex
 }
 
+type opReturnPayment struct {
+	address        btcutil.Address
+	amount         btcutil.Amount
+	opReturnScript []byte
+}
+
 func NewDerivativeWallet(
 	conn *Connection,
 	rskAccount *account.RskAccount,
@@ -323,15 +329,11 @@ func (wallet *DerivativeWallet) FindPaymentWithOpReturn(address string, value *e
 	if err = EnsureLoadedBtcWallet(wallet.conn); err != nil {
 		return blockchain.BitcoinWalletPayment{}, false, err
 	}
-	decodedAddress, err := btcutil.DecodeAddress(address, wallet.conn.NetworkParams)
+	expected, err := wallet.newOpReturnPayment(address, value, opReturnContent)
 	if err != nil {
 		return blockchain.BitcoinWalletPayment{}, false, err
 	}
-	opReturnScript, err := txscript.NullDataScript(opReturnContent)
-	if err != nil {
-		return blockchain.BitcoinWalletPayment{}, false, err
-	}
-	key := paymentKey{address: decodedAddress.EncodeAddress(), satoshis: paymentAmount(value)}
+	key := paymentKey{address: expected.address.EncodeAddress(), satoshis: expected.amount}
 
 	wallet.sentPayments.mutex.Lock()
 	defer wallet.sentPayments.mutex.Unlock()
@@ -339,7 +341,7 @@ func (wallet *DerivativeWallet) FindPaymentWithOpReturn(address string, value *e
 		return blockchain.BitcoinWalletPayment{}, false, fmt.Errorf("error reading wallet payments: %w", err)
 	}
 	for txid := range wallet.sentPayments.txids[key] {
-		if payment, found, err = wallet.matchPayment(txid, opReturnScript); err != nil || found {
+		if payment, found, err = wallet.matchPayment(txid, expected.opReturnScript); err != nil || found {
 			return payment, found, err
 		}
 	}
@@ -472,24 +474,34 @@ func (wallet *DerivativeWallet) buildRawTransaction(address string, value *entit
 }
 
 func (wallet *DerivativeWallet) buildRawTransactionWithOpReturn(address string, value *entities.Wei, opReturnContent []byte) (*wire.MsgTx, error) {
-	decodedAddress, err := btcutil.DecodeAddress(address, wallet.conn.NetworkParams)
+	payment, err := wallet.newOpReturnPayment(address, value, opReturnContent)
 	if err != nil {
 		return nil, err
 	}
 
-	output := map[btcutil.Address]btcutil.Amount{decodedAddress: paymentAmount(value)}
+	output := map[btcutil.Address]btcutil.Amount{payment.address: payment.amount}
 	rawTx, err := wallet.conn.client.CreateRawTransaction(nil, output, nil)
 	if err != nil {
 		return nil, err
 	}
-
-	opReturnScript, err := txscript.NullDataScript(opReturnContent)
-	if err != nil {
-		return nil, err
-	}
-	rawTx.AddTxOut(wire.NewTxOut(0, opReturnScript))
+	rawTx.AddTxOut(wire.NewTxOut(0, payment.opReturnScript))
 
 	return rawTx, nil
+}
+
+// The send and FindPaymentWithOpReturn both call newOpReturnPayment, so the lookup searches for the
+// same address and amount that the send pays.
+func (wallet *DerivativeWallet) newOpReturnPayment(address string, value *entities.Wei, opReturnContent []byte) (opReturnPayment, error) {
+	decodedAddress, err := btcutil.DecodeAddress(address, wallet.conn.NetworkParams)
+	if err != nil {
+		return opReturnPayment{}, err
+	}
+	opReturnScript, err := txscript.NullDataScript(opReturnContent)
+	if err != nil {
+		return opReturnPayment{}, err
+	}
+	satoshis, _ := value.ToSatoshi().Float64()
+	return opReturnPayment{address: decodedAddress, amount: btcutil.Amount(satoshis), opReturnScript: opReturnScript}, nil
 }
 
 func (wallet *DerivativeWallet) unlockUtxos(tx *wire.MsgTx) {
