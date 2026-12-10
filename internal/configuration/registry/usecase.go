@@ -22,7 +22,7 @@ var signingHashFunction = crypto.Keccak256
 
 const nodePeerAlertCooldown = 30 * time.Minute
 
-const pegInBelowMinimumRetryInterval = time.Hour
+const pegInClaimRecheckInterval = time.Hour
 
 type UseCaseRegistry struct {
 	registerProviderUseCase              *liquidity_provider.RegistrationUseCase
@@ -151,7 +151,7 @@ func NewUseCaseRegistry(
 			crypto.Keccak256,
 			mutexes.PeginLiquidityMutex(),
 			mutexes.RskWalletMutex(),
-			pegInBelowMinimumRetryInterval,
+			pegInClaimRecheckInterval,
 			lpRegistry.LiquidityProvider,
 			timeouts.MiningWait.Seconds(),
 		),

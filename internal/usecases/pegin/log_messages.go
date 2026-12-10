@@ -9,8 +9,8 @@ import (
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/rootstock"
 )
 
-func LogPegInClaimWaitingBelowMinimum(rskAddress, depositTxID string, retryInterval time.Duration) string {
-	return fmt.Sprintf("Skipping PegIn deposit %s for %s: it was below the minimum at a check less than %v ago", depositTxID, rskAddress, retryInterval)
+func LogPegInClaimWaitingRecheck(rskAddress, depositTxID string, retryInterval time.Duration) string {
+	return fmt.Sprintf("Skipping PegIn deposit %s for %s: it couldn't be claimed at a check less than %v ago", depositTxID, rskAddress, retryInterval)
 }
 
 func LogPegInClaimAlreadyStored(rskAddress, depositTxID string, state rootstock.PegInClaimState) string {
@@ -39,6 +39,10 @@ func LogPegInClaimGasPriceCapped(suggested, capped *entities.Wei) string {
 
 func LogPegInClaimGasFeeTooHigh(rskAddress, depositTxID string, gasPrice *entities.Wei) string {
 	return fmt.Sprintf("PegIn deposit %s for %s can't be claimed: at a gas price of %v wei its gas fee is above the amount left after the fee; check the PegIn configuration", depositTxID, rskAddress, gasPrice)
+}
+
+func LogPegInClaimRejectedDeposit(rskAddress, depositTxID string, reason error) string {
+	return fmt.Sprintf("PegIn deposit %s for %s can't be claimed, the PegIn contract rejects it: %v", depositTxID, rskAddress, reason)
 }
 
 func LogPegInClaimNothingToFront(rskAddress, depositTxID string) string {
@@ -75,6 +79,10 @@ func LogPegInClaimed(rskAddress, depositTxID, txHash, pegInID string) string {
 
 func LogPegInClaimIdMismatch(depositTxID, storedPegInID, eventPegInID string) string {
 	return fmt.Sprintf("PegIn claim of deposit %s stored pegInId %s but the PegInRequested event has %s", depositTxID, storedPegInID, eventPegInID)
+}
+
+func LogPegInClaimCalledContract(depositTxID, txHash, destination string) string {
+	return fmt.Sprintf("PegIn claim of deposit %s in transaction %s called contract %s", depositTxID, txHash, destination)
 }
 
 func LogPegInClaimUserPaymentFailed(rskAddress, depositTxID, txHash string) string {
