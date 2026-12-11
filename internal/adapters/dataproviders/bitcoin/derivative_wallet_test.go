@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	log "github.com/sirupsen/logrus"
+	"math"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -1479,6 +1480,38 @@ func TestDerivativeWallet_FindPaymentWithOpReturn(t *testing.T) {
 		require.ErrorIs(t, err, assert.AnError)
 		require.False(t, found)
 		client.AssertExpectations(t)
+	})
+
+	t.Run("returns the error when bitcoind returns malformed data", func(t *testing.T) {
+		notANumberAmount := oneSendSinceBlock(paymentTxId)
+		notANumberAmount.Transactions[0].Amount = math.NaN()
+		cases := []struct {
+			name        string
+			sinceBlock  *btcjson.ListSinceBlockResult
+			transaction *btcjson.GetTransactionResult
+		}{
+			{name: "Last Block value that is not a hash", sinceBlock: &btcjson.ListSinceBlockResult{LastBlock: "not-a-hash"}},
+			{name: "Amount value that is not a number", sinceBlock: notANumberAmount},
+			{name: "transaction id that is not a hash", sinceBlock: oneSendSinceBlock("not-a-hash")},
+			{name: "transaction Hex value that is not hex", sinceBlock: oneSendSinceBlock(paymentTxId), transaction: &btcjson.GetTransactionResult{Hex: "zz"}},
+			{name: "transaction Hex value that is not a transaction", sinceBlock: oneSendSinceBlock(paymentTxId), transaction: &btcjson.GetTransactionResult{Hex: "00"}},
+			{name: "Fee value that is not a number", sinceBlock: oneSendSinceBlock(paymentTxId), transaction: &btcjson.GetTransactionResult{Hex: serializeTx(t, paymentTx), Fee: math.NaN()}},
+		}
+		for _, testCase := range cases {
+			t.Run(testCase.name, func(t *testing.T) {
+				client, wallet := newFindPaymentWallet(t, rskAccount, addressInfo)
+				client.EXPECT().ListSinceBlock((*chainhash.Hash)(nil)).Return(testCase.sinceBlock, nil).Once()
+				if testCase.transaction != nil {
+					client.EXPECT().GetTransaction(mustHash(t, paymentTxId)).Return(testCase.transaction, nil).Once()
+				}
+
+				_, found, err := wallet.FindPaymentWithOpReturn(testnetAddress, paymentValue, paidQuoteHash)
+
+				require.Error(t, err)
+				require.False(t, found)
+				client.AssertExpectations(t)
+			})
+		}
 	})
 
 	t.Run("returns the error when the wallet cannot be reloaded", func(t *testing.T) {
