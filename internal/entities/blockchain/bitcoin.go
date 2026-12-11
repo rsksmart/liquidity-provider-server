@@ -126,6 +126,9 @@ type BitcoinWallet interface {
 	// GetTransaction returns the requested wallet transaction. Conflicted confirmations (-1) map to 0.
 	GetTransaction(hash string) (BitcoinTransactionInformation, error)
 	GetUnspentOutputs(addresses []string) ([]BitcoinUnspentOutput, error)
+	// FindPaymentWithOpReturn returns the payment this wallet sent to address for value with
+	// opReturnContent in its OP_RETURN output, if the wallet has one.
+	FindPaymentWithOpReturn(address string, value *entities.Wei, opReturnContent []byte) (payment BitcoinWalletPayment, found bool, err error)
 	Address() string
 	Unlock() error
 }
@@ -241,4 +244,12 @@ type BtcFeeEstimation struct {
 type BitcoinTransactionResult struct {
 	Hash string
 	Fee  *entities.Wei
+}
+
+// BitcoinWalletPayment is a payment the wallet already sent. Confirmations is negative when another
+// mined transaction spent the same inputs, so the payment can never confirm.
+type BitcoinWalletPayment struct {
+	Hash          string
+	Fee           *entities.Wei
+	Confirmations int64
 }

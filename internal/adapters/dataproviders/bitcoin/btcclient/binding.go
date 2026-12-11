@@ -38,6 +38,7 @@ type RpcWallet interface {
 	ImportAddressRescan(address string, account string, rescan bool) error
 	ListUnspentMinMaxAddresses(minConf int, maxConf int, addrs []btcutil.Address) ([]btcjson.ListUnspentResult, error)
 	GetTransaction(txHash *chainhash.Hash) (*btcjson.GetTransactionResult, error)
+	ListSinceBlock(blockHash *chainhash.Hash) (*btcjson.ListSinceBlockResult, error)
 	GetAddressInfo(address string) (*btcjson.GetAddressInfoResult, error)
 	ImportPubKeyRescan(pubKey string, rescan bool) error
 	ImportPubKey(pubKey string) error

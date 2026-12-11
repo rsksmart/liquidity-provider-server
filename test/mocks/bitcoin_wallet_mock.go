@@ -183,6 +183,71 @@ func (_c *BitcoinWalletMock_EstimateTxFees_Call) RunAndReturn(run func(string, *
 	return _c
 }
 
+// FindPaymentWithOpReturn provides a mock function with given fields: address, value, opReturnContent
+func (_m *BitcoinWalletMock) FindPaymentWithOpReturn(address string, value *entities.Wei, opReturnContent []byte) (blockchain.BitcoinWalletPayment, bool, error) {
+	ret := _m.Called(address, value, opReturnContent)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FindPaymentWithOpReturn")
+	}
+
+	var r0 blockchain.BitcoinWalletPayment
+	var r1 bool
+	var r2 error
+	if rf, ok := ret.Get(0).(func(string, *entities.Wei, []byte) (blockchain.BitcoinWalletPayment, bool, error)); ok {
+		return rf(address, value, opReturnContent)
+	}
+	if rf, ok := ret.Get(0).(func(string, *entities.Wei, []byte) blockchain.BitcoinWalletPayment); ok {
+		r0 = rf(address, value, opReturnContent)
+	} else {
+		r0 = ret.Get(0).(blockchain.BitcoinWalletPayment)
+	}
+
+	if rf, ok := ret.Get(1).(func(string, *entities.Wei, []byte) bool); ok {
+		r1 = rf(address, value, opReturnContent)
+	} else {
+		r1 = ret.Get(1).(bool)
+	}
+
+	if rf, ok := ret.Get(2).(func(string, *entities.Wei, []byte) error); ok {
+		r2 = rf(address, value, opReturnContent)
+	} else {
+		r2 = ret.Error(2)
+	}
+
+	return r0, r1, r2
+}
+
+// BitcoinWalletMock_FindPaymentWithOpReturn_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FindPaymentWithOpReturn'
+type BitcoinWalletMock_FindPaymentWithOpReturn_Call struct {
+	*mock.Call
+}
+
+// FindPaymentWithOpReturn is a helper method to define mock.On call
+//   - address string
+//   - value *entities.Wei
+//   - opReturnContent []byte
+func (_e *BitcoinWalletMock_Expecter) FindPaymentWithOpReturn(address interface{}, value interface{}, opReturnContent interface{}) *BitcoinWalletMock_FindPaymentWithOpReturn_Call {
+	return &BitcoinWalletMock_FindPaymentWithOpReturn_Call{Call: _e.mock.On("FindPaymentWithOpReturn", address, value, opReturnContent)}
+}
+
+func (_c *BitcoinWalletMock_FindPaymentWithOpReturn_Call) Run(run func(address string, value *entities.Wei, opReturnContent []byte)) *BitcoinWalletMock_FindPaymentWithOpReturn_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(string), args[1].(*entities.Wei), args[2].([]byte))
+	})
+	return _c
+}
+
+func (_c *BitcoinWalletMock_FindPaymentWithOpReturn_Call) Return(payment blockchain.BitcoinWalletPayment, found bool, err error) *BitcoinWalletMock_FindPaymentWithOpReturn_Call {
+	_c.Call.Return(payment, found, err)
+	return _c
+}
+
+func (_c *BitcoinWalletMock_FindPaymentWithOpReturn_Call) RunAndReturn(run func(string, *entities.Wei, []byte) (blockchain.BitcoinWalletPayment, bool, error)) *BitcoinWalletMock_FindPaymentWithOpReturn_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetBalance provides a mock function with no fields
 func (_m *BitcoinWalletMock) GetBalance() (*entities.Wei, error) {
 	ret := _m.Called()
