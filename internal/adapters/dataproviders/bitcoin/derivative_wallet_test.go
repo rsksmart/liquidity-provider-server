@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	log "github.com/sirupsen/logrus"
+	"io"
 	"math"
 	"math/big"
 	"os"
@@ -1483,19 +1484,49 @@ func TestDerivativeWallet_FindPaymentWithOpReturn(t *testing.T) {
 	})
 
 	t.Run("returns the error when bitcoind returns malformed data", func(t *testing.T) {
+		const invalidAmountMessage = "invalid bitcoin amount"
 		notANumberAmount := oneSendSinceBlock(paymentTxId)
 		notANumberAmount.Transactions[0].Amount = math.NaN()
 		cases := []struct {
-			name        string
-			sinceBlock  *btcjson.ListSinceBlockResult
-			transaction *btcjson.GetTransactionResult
+			name            string
+			sinceBlock      *btcjson.ListSinceBlockResult
+			transaction     *btcjson.GetTransactionResult
+			expectedError   error
+			expectedMessage string
 		}{
-			{name: "Last Block value that is not a hash", sinceBlock: &btcjson.ListSinceBlockResult{LastBlock: "not-a-hash"}},
-			{name: "Amount value that is not a number", sinceBlock: notANumberAmount},
-			{name: "transaction id that is not a hash", sinceBlock: oneSendSinceBlock("not-a-hash")},
-			{name: "transaction Hex value that is not hex", sinceBlock: oneSendSinceBlock(paymentTxId), transaction: &btcjson.GetTransactionResult{Hex: "zz"}},
-			{name: "transaction Hex value that is not a transaction", sinceBlock: oneSendSinceBlock(paymentTxId), transaction: &btcjson.GetTransactionResult{Hex: "00"}},
-			{name: "Fee value that is not a number", sinceBlock: oneSendSinceBlock(paymentTxId), transaction: &btcjson.GetTransactionResult{Hex: serializeTx(t, paymentTx), Fee: math.NaN()}},
+			{
+				name:          "Last Block value that is not a hash",
+				sinceBlock:    &btcjson.ListSinceBlockResult{LastBlock: "last-block"},
+				expectedError: hex.InvalidByteError('l'),
+			},
+			{
+				name:            "Amount value that is not a number",
+				sinceBlock:      notANumberAmount,
+				expectedMessage: invalidAmountMessage,
+			},
+			{
+				name:          "transaction id that is not a hash",
+				sinceBlock:    oneSendSinceBlock("txid"),
+				expectedError: hex.InvalidByteError('t'),
+			},
+			{
+				name:          "transaction Hex value that is not hex",
+				sinceBlock:    oneSendSinceBlock(paymentTxId),
+				transaction:   &btcjson.GetTransactionResult{Hex: "zz"},
+				expectedError: hex.InvalidByteError('z'),
+			},
+			{
+				name:          "transaction Hex value that is not a transaction",
+				sinceBlock:    oneSendSinceBlock(paymentTxId),
+				transaction:   &btcjson.GetTransactionResult{Hex: "00"},
+				expectedError: io.ErrUnexpectedEOF,
+			},
+			{
+				name:            "Fee value that is not a number",
+				sinceBlock:      oneSendSinceBlock(paymentTxId),
+				transaction:     &btcjson.GetTransactionResult{Hex: serializeTx(t, paymentTx), Fee: math.NaN()},
+				expectedMessage: invalidAmountMessage,
+			},
 		}
 		for _, testCase := range cases {
 			t.Run(testCase.name, func(t *testing.T) {
@@ -1507,7 +1538,11 @@ func TestDerivativeWallet_FindPaymentWithOpReturn(t *testing.T) {
 
 				_, found, err := wallet.FindPaymentWithOpReturn(testnetAddress, paymentValue, paidQuoteHash)
 
-				require.Error(t, err)
+				if testCase.expectedError != nil {
+					require.ErrorIs(t, err, testCase.expectedError)
+				} else {
+					require.ErrorContains(t, err, testCase.expectedMessage)
+				}
 				require.False(t, found)
 				client.AssertExpectations(t)
 			})
