@@ -1407,6 +1407,24 @@ func TestDerivativeWallet_FindPaymentWithOpReturn(t *testing.T) {
 		client.AssertExpectations(t)
 	})
 
+	t.Run("finds a payment sent after an earlier call read the history", func(t *testing.T) {
+		client, wallet := newFindPaymentWallet(t, rskAccount, addressInfo)
+		client.EXPECT().ListSinceBlock((*chainhash.Hash)(nil)).Return(&btcjson.ListSinceBlockResult{LastBlock: paidBlockHash}, nil).Once()
+		newPayments := oneSendSinceBlock(paymentTxId)
+		newPayments.LastBlock = nextBlockHash
+		client.EXPECT().ListSinceBlock(mustHash(t, paidBlockHash)).Return(newPayments, nil).Once()
+		client.EXPECT().GetTransaction(mustHash(t, paymentTxId)).Return(&btcjson.GetTransactionResult{Hex: serializeTx(t, paymentTx)}, nil).Once()
+
+		_, found, err := wallet.FindPaymentWithOpReturn(testnetAddress, paymentValue, paidQuoteHash)
+		require.NoError(t, err)
+		require.False(t, found)
+		payment, found, err := wallet.FindPaymentWithOpReturn(testnetAddress, paymentValue, paidQuoteHash)
+		require.NoError(t, err)
+		require.True(t, found)
+		assert.Equal(t, paymentTxId, payment.Hash)
+		client.AssertExpectations(t)
+	})
+
 	t.Run("matches only a payment with the quote hash in OP_RETURN", func(t *testing.T) {
 		client, wallet := newFindPaymentWallet(t, rskAccount, addressInfo)
 		otherTx := newPaymentTx(t, testnetAddress, 500_000, bytes.Repeat([]byte{0xcd}, 32))
