@@ -589,7 +589,7 @@ func TestPeginContractImpl_PegInRequestedEvent(t *testing.T) {
 	})
 }
 
-func TestPeginContractImpl_PegInRequestedEvent_RejectsTheEventWithoutDestinationAndGasFee(t *testing.T) {
+func TestPeginContractImpl_PegInRequestedEvent_RejectsEventWithoutDestinationAndGasFee(t *testing.T) {
 	h := newRequestPegInHarness(t)
 	txHash := "0x7a3c5e8f9b1d2a4c6e8f0a2b4c6d8e0f1a3b5c7d9e1f3a5b7c9d1e3f5a7b9c1d"
 	oldEvent := pegInRequestedTransactionLog(t, common.HexToAddress(test.AnyRskAddress), pegInRequestedTestEvent())
