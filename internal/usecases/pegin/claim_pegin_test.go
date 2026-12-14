@@ -1222,7 +1222,7 @@ func TestClaimPegInUseCase_Run_KeepsTheLocalPegInIdWhenTheEventDiffers(t *testin
 
 const claimDestinationContract = "0x5B38Da6a701c568545dCfcB03FcB875f56beddC4"
 
-func TestClaimPegInUseCase_Run_RecordsTheContractCallOfADeposit(t *testing.T) {
+func TestClaimPegInUseCase_Run_RecordsDepositContractCall(t *testing.T) {
 	cases := []struct {
 		name        string
 		callSuccess bool
@@ -1252,7 +1252,7 @@ func TestClaimPegInUseCase_Run_RecordsTheContractCallOfADeposit(t *testing.T) {
 	}
 }
 
-func TestClaimPegInUseCase_Run_NamesTheContractAFailedCallPaid(t *testing.T) {
+func TestClaimPegInUseCase_Run_NamesContractFailedCallPaid(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectSubmittedClaim()
 	f.expectSend(claimReceipt(), nil)
@@ -1267,7 +1267,7 @@ func TestClaimPegInUseCase_Run_NamesTheContractAFailedCallPaid(t *testing.T) {
 	f.assertExpectations(t)
 }
 
-func TestClaimPegInUseCase_Run_DoesNotLogAContractCallForAPaymentToTheUser(t *testing.T) {
+func TestClaimPegInUseCase_Run_DoesNotLogContractCallForUserPayment(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectSubmittedClaim()
 	f.expectSend(claimReceipt(), nil)
@@ -1280,7 +1280,7 @@ func TestClaimPegInUseCase_Run_DoesNotLogAContractCallForAPaymentToTheUser(t *te
 	f.assertExpectations(t)
 }
 
-func TestClaimPegInUseCase_Run_SkipsDepositsWhoseCallDataTheContractRejectsUntilTheRetryInterval(t *testing.T) {
+func TestClaimPegInUseCase_Run_SkipsRejectedCallDataUntilRecheckInterval(t *testing.T) {
 	cases := []error{
 		fmt.Errorf("%w: WrongMagic", blockchain.InvalidOpReturnError),
 		fmt.Errorf("%w: 600000 requested, 500000 allowed", blockchain.CallGasOutOfRangeError),

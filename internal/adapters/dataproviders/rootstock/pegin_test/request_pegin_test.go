@@ -313,7 +313,7 @@ func TestPeginContractImpl_RequiredPegInFronting_Reverts(t *testing.T) {
 	}
 }
 
-func TestPeginContractImpl_RequiredPegInFronting_NamesWhyTheCallDataIsRejected(t *testing.T) {
+func TestPeginContractImpl_RequiredPegInFronting_NamesWhyCallDataIsRejected(t *testing.T) {
 	txConfig := blockchain.TransactionConfig{Value: entities.NewWei(4880000000000000), GasPrice: entities.NewWei(65000000)}
 	invalidOpReturn := revertSelector(commitFirstBindings.PeginCommitFirstContractInvalidOpReturnErrorID())
 	cases := []struct {
@@ -370,7 +370,7 @@ func TestPeginContractImpl_EstimateRequestPegInGas(t *testing.T) {
 		h.client.AssertExpectations(t)
 	})
 
-	t.Run("adds the gas the contract call is missing at the estimated limit", func(t *testing.T) {
+	t.Run("adds the missing call gas to the simulated limit, then the 20% buffer", func(t *testing.T) {
 		h := newRequestPegInHarness(t)
 		h.signer.EXPECT().Address().Return(h.from)
 		h.client.EXPECT().EstimateGas(mock.Anything, mock.Anything).Return(uint64(250000), nil).Once()
@@ -380,7 +380,7 @@ func TestPeginContractImpl_EstimateRequestPegInGas(t *testing.T) {
 
 		gas, err := h.contract.EstimateRequestPegInGas(txConfig, requestPegInTestParams())
 		require.NoError(t, err)
-		assert.Equal(t, uint64(340000), gas)
+		assert.Equal(t, uint64(408000), gas)
 		h.client.AssertExpectations(t)
 	})
 

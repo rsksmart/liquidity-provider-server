@@ -245,7 +245,8 @@ func (peginContract *peginContractImpl) EstimateRequestPegInGas(
 	callMsg.Gas = estimated * requestPegInGasLimitPercent / 100
 	_, callErr := peginContract.client.CallContract(context.Background(), callMsg, nil)
 	if insufficient, isInsufficient := peginContract.decodedRevert(callErr).(*commitFirst.PeginCommitFirstContractInsufficientCallGas); isInsufficient {
-		return callMsg.Gas + new(big.Int).Sub(insufficient.Required, insufficient.GasLeft).Uint64(), nil
+		missing := new(big.Int).Sub(insufficient.Required, insufficient.GasLeft).Uint64()
+		return (callMsg.Gas + missing) * requestPegInGasLimitPercent / 100, nil
 	}
 	if callErr != nil {
 		return 0, peginContract.requestPegInRevertError(callErr)
