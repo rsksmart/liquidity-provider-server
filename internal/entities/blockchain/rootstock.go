@@ -110,6 +110,7 @@ func NewTransactionConfig(value *entities.Wei, gasLimit uint64, gasPrice *entiti
 type RootstockRpcServer interface {
 	EstimateGas(ctx context.Context, addr string, value *entities.Wei, data []byte) (*entities.Wei, error)
 	GasPrice(ctx context.Context) (*entities.Wei, error)
+	MinimumGasPrice(ctx context.Context) (*entities.Wei, error)
 	GetHeight(ctx context.Context) (uint64, error)
 	GetTransactionReceipt(ctx context.Context, hash string) (TransactionReceipt, error)
 	FindTransactionReceipt(ctx context.Context, hash string) (TransactionReceipt, error)

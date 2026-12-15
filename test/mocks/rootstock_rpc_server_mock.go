@@ -599,6 +599,64 @@ func (_c *RootstockRpcServerMock_IsTransactionPending_Call) RunAndReturn(run fun
 	return _c
 }
 
+// MinimumGasPrice provides a mock function with given fields: ctx
+func (_m *RootstockRpcServerMock) MinimumGasPrice(ctx context.Context) (*entities.Wei, error) {
+	ret := _m.Called(ctx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for MinimumGasPrice")
+	}
+
+	var r0 *entities.Wei
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context) (*entities.Wei, error)); ok {
+		return rf(ctx)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context) *entities.Wei); ok {
+		r0 = rf(ctx)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*entities.Wei)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = rf(ctx)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// RootstockRpcServerMock_MinimumGasPrice_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'MinimumGasPrice'
+type RootstockRpcServerMock_MinimumGasPrice_Call struct {
+	*mock.Call
+}
+
+// MinimumGasPrice is a helper method to define mock.On call
+//   - ctx context.Context
+func (_e *RootstockRpcServerMock_Expecter) MinimumGasPrice(ctx interface{}) *RootstockRpcServerMock_MinimumGasPrice_Call {
+	return &RootstockRpcServerMock_MinimumGasPrice_Call{Call: _e.mock.On("MinimumGasPrice", ctx)}
+}
+
+func (_c *RootstockRpcServerMock_MinimumGasPrice_Call) Run(run func(ctx context.Context)) *RootstockRpcServerMock_MinimumGasPrice_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context))
+	})
+	return _c
+}
+
+func (_c *RootstockRpcServerMock_MinimumGasPrice_Call) Return(_a0 *entities.Wei, _a1 error) *RootstockRpcServerMock_MinimumGasPrice_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *RootstockRpcServerMock_MinimumGasPrice_Call) RunAndReturn(run func(context.Context) (*entities.Wei, error)) *RootstockRpcServerMock_MinimumGasPrice_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PeerCount provides a mock function with given fields: ctx
 func (_m *RootstockRpcServerMock) PeerCount(ctx context.Context) (uint64, error) {
 	ret := _m.Called(ctx)

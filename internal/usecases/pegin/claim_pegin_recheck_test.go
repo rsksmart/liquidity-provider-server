@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rsksmart/liquidity-provider-server/internal/entities"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/blockchain"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/rootstock"
 	"github.com/rsksmart/liquidity-provider-server/internal/usecases"
@@ -56,6 +57,30 @@ func assertUpdatedClaim(t *testing.T, expected rootstock.PegInClaim, updated roo
 	assert.WithinDuration(t, time.Now(), updated.UpdatedAt, time.Minute)
 	expected.UpdatedAt = updated.UpdatedAt
 	assert.Equal(t, expected, updated)
+}
+
+func unclaimedOnChain() rootstock.PegInClaim {
+	claim := storedClaim(rootstock.PegInClaimRetryableFailure, "", time.Time{})
+	claim.GasFee = entities.NewWei(0)
+	claim.Value = claimProbeValue()
+	return claim
+}
+
+func TestClaimPegInUseCase_Run_StoresOnChainGasFeeOfRecoveredClaim(t *testing.T) {
+	f := newClaimPegInFixtures()
+	f.expectStoredClaim(storedClaim(rootstock.PegInClaimSubmitting, claimTxHash, recheckDue()))
+	record := claimRecord(claimOtherProvider, claimRequestBlock)
+	record.GasFeeAtClaim = entities.NewWei(120000000000000)
+	f.expectClaimRecord(record, nil)
+	f.expectProviderAddress()
+	updated := f.expectUpdate(nil)
+
+	require.NoError(t, f.run())
+	raceLost := storedClaim(rootstock.PegInClaimRaceLost, claimTxHash, time.Time{})
+	raceLost.GasFee = entities.NewWei(120000000000000)
+	raceLost.Value = entities.NewUWei(4948880000000000000)
+	assertUpdatedClaim(t, raceLost, *updated)
+	f.assertExpectations(t)
 }
 
 func TestClaimPegInUseCase_Run_StoresOwnSubmittingClaimAsClaimedWithRequestTxHash(t *testing.T) {
@@ -123,8 +148,9 @@ func TestClaimPegInUseCase_Run_ClaimsStuckDepositAgainWhenNobodyClaimedIt(t *tes
 	f.expectClaimRecord(unclaimedRecord(), nil)
 	retryable := f.expectUpdate(nil)
 	f.expectPreparedClaimSteps()
-	f.expectDryRun(claimValue(), nil)
+	f.expectFronting(claimValue(), nil)
 	f.expectFunding(claimValue(), claimRequiredBalance())
+	f.expectRepricing(claimValue(), claimRequiredBalance())
 	added := f.expectAdd(nil)
 	f.expectSend(claimReceipt(), nil)
 	f.expectEvent(claimEvent(true, claimPegInID), nil)
@@ -133,7 +159,7 @@ func TestClaimPegInUseCase_Run_ClaimsStuckDepositAgainWhenNobodyClaimedIt(t *tes
 
 	require.NoError(t, f.run())
 	assert.True(t, logged())
-	assertUpdatedClaim(t, storedClaim(rootstock.PegInClaimRetryableFailure, "", time.Time{}), *retryable)
+	assertUpdatedClaim(t, unclaimedOnChain(), *retryable)
 	assert.Equal(t, rootstock.PegInClaimSubmitting, added.State)
 	assert.Equal(t, claimFirstAttempt, added.CreatedAt)
 	f.assertExpectations(t)
@@ -146,10 +172,10 @@ func TestClaimPegInUseCase_Run_DoesNotSendStuckClaimAgainWhileContractIsPaused(t
 	f.expectPendingCheck(false, nil)
 	retryable := f.expectUpdate(nil)
 	f.expectPreparedClaimSteps()
-	f.expectDryRun(claimValue(), blockchain.ContractPausedError)
+	f.expectFronting(claimValue(), blockchain.ContractPausedError)
 
 	require.NoError(t, f.run())
-	assertUpdatedClaim(t, storedClaim(rootstock.PegInClaimRetryableFailure, "", time.Time{}), *retryable)
+	assertUpdatedClaim(t, unclaimedOnChain(), *retryable)
 	f.assertExpectations(t)
 }
 
@@ -161,6 +187,7 @@ func (f *claimPegInFixtures) expectPreparedClaimSteps() {
 	f.configurations.EXPECT().GetPegInConfiguration().Return(claimConfiguration(), nil).Once()
 	f.configurations.EXPECT().CalculatePegInFee(claimDepositAmount()).Return(claimFee(), nil).Once()
 	f.expectSpvProof()
+	f.expectGasPrice()
 }
 
 func TestClaimPegInUseCase_Run_LeavesStuckClaimWhileItsTransactionIsPending(t *testing.T) {
@@ -310,15 +337,16 @@ func TestClaimPegInUseCase_Run_ClaimsAgainDepositReorgLeftUnclaimed(t *testing.T
 	f.expectPendingCheck(false, nil)
 	retryable := f.expectUpdate(nil)
 	f.expectPreparedClaimSteps()
-	f.expectDryRun(claimValue(), nil)
+	f.expectFronting(claimValue(), nil)
 	f.expectFunding(claimValue(), claimRequiredBalance())
+	f.expectRepricing(claimValue(), claimRequiredBalance())
 	added := f.expectAdd(nil)
 	f.expectSend(claimReceipt(), nil)
 	f.expectEvent(claimEvent(true, claimPegInID), nil)
 	claimed := f.expectUpdate(nil)
 
 	require.NoError(t, f.run())
-	assertUpdatedClaim(t, storedClaim(rootstock.PegInClaimRetryableFailure, "", time.Time{}), *retryable)
+	assertUpdatedClaim(t, unclaimedOnChain(), *retryable)
 	assert.Equal(t, rootstock.PegInClaimSubmitting, added.State)
 	assert.Equal(t, rootstock.PegInClaimClaimed, claimed.State)
 	f.assertExpectations(t)
@@ -351,7 +379,7 @@ func TestClaimPegInUseCase_Run_ReturnsDepositReadErrorOfClaimedRecheck(t *testin
 func TestClaimPegInUseCase_Run_StoresItsOwnClaimFoundInDryRunAsClaimed(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectPreparedClaim()
-	f.expectDryRun(claimValue(), blockchain.PegInAlreadyProcessedError)
+	f.expectFronting(claimValue(), blockchain.PegInAlreadyProcessedError)
 	f.expectClaimRecord(claimRecord(claimClaimer, claimRequestBlock), nil)
 	f.expectProviderAddress()
 	f.expectRequestTxHash(claimRequestTxHash, nil)
@@ -370,7 +398,7 @@ func TestClaimPegInUseCase_Run_StoresItsOwnClaimFoundInDryRunAsClaimed(t *testin
 func TestClaimPegInUseCase_Run_ReturnsRequestTxHashReadErrorAfterDryRun(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectPreparedClaim()
-	f.expectDryRun(claimValue(), blockchain.PegInAlreadyProcessedError)
+	f.expectFronting(claimValue(), blockchain.PegInAlreadyProcessedError)
 	f.expectClaimRecord(claimRecord(claimClaimer, claimRequestBlock), nil)
 	f.expectProviderAddress()
 	f.expectRequestTxHash("", assert.AnError)
@@ -384,21 +412,24 @@ func TestClaimPegInUseCase_Run_ReturnsRequestTxHashReadErrorAfterDryRun(t *testi
 func TestClaimPegInUseCase_Run_StoresRetryableFailureWhenContractShowsNoClaimAfterDryRun(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectPreparedClaim()
-	f.expectDryRun(claimValue(), blockchain.PegInAlreadyProcessedError)
+	f.expectFronting(claimValue(), blockchain.PegInAlreadyProcessedError)
 	f.expectClaimRecord(unclaimedRecord(), nil)
 	added := f.expectAdd(nil)
 	logged := test.AssertLogContains(t, pegin.LogPegInClaimUnclaimedOnChain(claimRskAddress, claimDepositTxID, ""))
 
 	require.NoError(t, f.run())
 	assert.True(t, logged())
-	assert.Equal(t, expectedClaim(rootstock.PegInClaimRetryableFailure, *added), *added)
+	retryable := expectedClaim(rootstock.PegInClaimRetryableFailure, *added)
+	retryable.GasFee = entities.NewWei(0)
+	retryable.Value = claimProbeValue()
+	assert.Equal(t, retryable, *added)
 	f.assertExpectations(t)
 }
 
 func TestClaimPegInUseCase_Run_ReturnsContractReadErrorAfterDryRun(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectPreparedClaim()
-	f.expectDryRun(claimValue(), blockchain.PegInAlreadyProcessedError)
+	f.expectFronting(claimValue(), blockchain.PegInAlreadyProcessedError)
 	f.expectClaimRecord(blockchain.PegInClaimRecord{}, assert.AnError)
 
 	err := f.run()
@@ -461,8 +492,8 @@ func TestClaimPegInUseCase_Run_ReturnsBothErrorsWhenMinedRevertCannotBeStored(t 
 func TestClaimPegInUseCase_Run_StoresItsOwnClaimFoundInGasEstimateAsClaimed(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectPreparedClaim()
-	f.expectDryRun(claimValue(), nil)
-	f.pegIn.EXPECT().EstimateRequestPegInGas(blockchain.NewTransactionConfig(claimValue(), 0, nil), claimParams()).
+	f.expectFronting(claimValue(), nil)
+	f.pegIn.EXPECT().EstimateRequestPegInGas(blockchain.NewTransactionConfig(claimValue(), 0, claimGasPrice()), claimParams()).
 		Return(uint64(0), blockchain.PegInAlreadyProcessedError).Once()
 	f.expectClaimRecord(claimRecord(claimClaimer, claimRequestBlock), nil)
 	f.expectProviderAddress()

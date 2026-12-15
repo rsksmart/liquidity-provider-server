@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"math/big"
 	"sync"
 	"testing"
@@ -61,6 +62,10 @@ func claimValue() *entities.Wei { return entities.NewUWei(4948900000000000000) }
 
 func claimGasPrice() *entities.Wei { return entities.NewWei(60000000) }
 
+func claimMinimumGasPrice() *entities.Wei { return entities.NewWei(55000000) }
+
+func claimProbeValue() *entities.Wei { return entities.NewUWei(4949000000000000000) }
+
 func claimRequiredBalance() *entities.Wei { return entities.NewUWei(4948918000000000000) }
 
 func claimConfiguration() blockchain.PegInConfiguration {
@@ -70,10 +75,11 @@ func claimConfiguration() blockchain.PegInConfiguration {
 		MinAmount:     entities.NewWei(5000000000000000),
 		MaxAmount:     entities.NewBigWei(new(big.Int).Mul(big.NewInt(100), big.NewInt(1000000000000000000))),
 		RegistrantFee: entities.NewWei(100000000000000),
-		ClaimGasFee:   claimGasFee(),
 		ConfirmationTiers: []blockchain.ConfirmationTier{
 			{MaxAmount: entities.NewUWei(10000000000000000000), Confirmations: claimRequiredConfirmations},
 		},
+		MaxCallGas:              500000,
+		MaxGasPriceAboveBaseFee: 2000,
 	}
 }
 
@@ -99,6 +105,8 @@ func claimEvent(callSuccess bool, eventPegInID string) blockchain.PegInRequested
 		Amount:      claimDepositAmount(),
 		NetToUser:   claimValue(),
 		CallSuccess: callSuccess,
+		Destination: claimRskAddress,
+		GasFee:      claimGasFee(),
 	}
 }
 
@@ -137,7 +145,7 @@ func newClaimPegInFixtures() *claimPegInFixtures {
 	return newClaimPegInFixturesWithRetryInterval(time.Hour)
 }
 
-func newClaimPegInFixturesWithRetryInterval(belowMinimumRetryInterval time.Duration) *claimPegInFixtures {
+func newClaimPegInFixturesWithRetryInterval(recheckInterval time.Duration) *claimPegInFixtures {
 	f := &claimPegInFixtures{
 		claims:         &mocks.PegInClaimRepositoryMock{},
 		pegIn:          &mocks.PeginContractMock{},
@@ -159,7 +167,7 @@ func newClaimPegInFixturesWithRetryInterval(belowMinimumRetryInterval time.Durat
 		crypto.Keccak256,
 		f.liquidityMutex,
 		f.walletMutex,
-		belowMinimumRetryInterval,
+		recheckInterval,
 		f.provider,
 		claimMiningWait,
 	)
@@ -224,22 +232,38 @@ func (f *claimPegInFixtures) expectSpvProof() {
 	f.btcRpc.On("BuildMerkleBranch", claimDepositTxID).Return(claimMerkleBranch, nil).Once()
 }
 
+func (f *claimPegInFixtures) expectGasPrice() {
+	f.rskRpc.EXPECT().GasPrice(mock.Anything).Return(claimGasPrice(), nil).Once()
+	f.rskRpc.EXPECT().MinimumGasPrice(mock.Anything).Return(claimMinimumGasPrice(), nil).Once()
+}
+
 func (f *claimPegInFixtures) expectPreparedClaim() {
 	f.expectConfirmedDeposit(claimDepositAmount())
 	f.configurations.EXPECT().GetPegInConfiguration().Return(claimConfiguration(), nil).Once()
 	f.configurations.EXPECT().CalculatePegInFee(claimDepositAmount()).Return(claimFee(), nil).Once()
 	f.expectSpvProof()
+	f.expectGasPrice()
 }
 
-func (f *claimPegInFixtures) expectDryRun(value *entities.Wei, err error) {
-	f.pegIn.EXPECT().SimulateRequestPegIn(blockchain.NewTransactionConfig(value, 0, nil), claimParams()).Return(err).Once()
+func (f *claimPegInFixtures) expectFrontingFor(probe, fronting *entities.Wei, err error) {
+	f.pegIn.EXPECT().RequiredPegInFronting(blockchain.NewTransactionConfig(probe, 0, claimGasPrice()), claimParams()).
+		Return(fronting, err).Once()
+}
+
+func (f *claimPegInFixtures) expectFronting(fronting *entities.Wei, err error) {
+	f.expectFrontingFor(claimProbeValue(), fronting, err)
 }
 
 func (f *claimPegInFixtures) expectFunding(value, balance *entities.Wei) {
-	f.pegIn.EXPECT().EstimateRequestPegInGas(blockchain.NewTransactionConfig(value, 0, nil), claimParams()).
+	f.pegIn.EXPECT().EstimateRequestPegInGas(blockchain.NewTransactionConfig(value, 0, claimGasPrice()), claimParams()).
 		Return(claimGasLimit, nil).Once()
-	f.rskRpc.EXPECT().GasPrice(mock.Anything).Return(claimGasPrice(), nil).Once()
 	f.wallet.EXPECT().GetBalance(mock.Anything).Return(balance, nil).Once()
+}
+
+func (f *claimPegInFixtures) expectRepricing(value, balance *entities.Wei) {
+	f.expectGasPrice()
+	f.expectFrontingFor(value, value, nil)
+	f.expectFunding(value, balance)
 }
 
 func (f *claimPegInFixtures) expectAdd(err error) *rootstock.PegInClaim {
@@ -300,14 +324,15 @@ func (f *claimPegInFixtures) expectProviderAddress() {
 
 func (f *claimPegInFixtures) expectSubmittedClaim() (added *rootstock.PegInClaim) {
 	f.expectPreparedClaim()
-	f.expectDryRun(claimValue(), nil)
+	f.expectFronting(claimValue(), nil)
 	f.expectFunding(claimValue(), claimRequiredBalance())
+	f.expectRepricing(claimValue(), claimRequiredBalance())
 	return f.expectAdd(nil)
 }
 
 func (f *claimPegInFixtures) expectShortWallet(walletBalance, contractBalance *entities.Wei) {
 	f.expectPreparedClaim()
-	f.expectDryRun(claimValue(), nil)
+	f.expectFronting(claimValue(), nil)
 	f.expectFunding(claimValue(), walletBalance)
 	f.provider.On("RskAddress").Return(claimProviderAddress).Once()
 	f.pegIn.EXPECT().GetBalance(claimProviderAddress).Return(contractBalance, nil).Once()
@@ -333,21 +358,121 @@ func TestClaimPegInUseCase_Run_ClaimsAConfirmedDeposit(t *testing.T) {
 	f.assertExpectations(t)
 }
 
+func TestClaimPegInUseCase_Run_StoresClaimEventGasFee(t *testing.T) {
+	f := newClaimPegInFixtures()
+	f.expectSubmittedClaim()
+	f.expectSend(claimReceipt(), nil)
+	event := claimEvent(true, claimPegInID)
+	event.GasFee = entities.NewWei(100000000000001)
+	f.expectEvent(event, nil)
+	updated := f.expectUpdate(nil)
+
+	require.NoError(t, f.run())
+	claimed := expectedClaim(rootstock.PegInClaimClaimed, *updated)
+	claimed.TxHash = claimTxHash
+	claimed.CallSuccess = true
+	claimed.GasFee = entities.NewWei(100000000000001)
+	assert.Equal(t, claimed, *updated)
+	f.assertExpectations(t)
+}
+
+func TestClaimPegInUseCase_Run_KeepsSimulatedGasFeeWhenClaimEventIsUnreadable(t *testing.T) {
+	f := newClaimPegInFixtures()
+	f.expectSubmittedClaim()
+	f.expectSend(claimReceipt(), nil)
+	f.expectEvent(blockchain.PegInRequestedEvent{}, assert.AnError)
+	updated := f.expectUpdate(nil)
+
+	require.NoError(t, f.run())
+	claimed := expectedClaim(rootstock.PegInClaimClaimed, *updated)
+	claimed.TxHash = claimTxHash
+	assert.Equal(t, claimed, *updated)
+	f.assertExpectations(t)
+}
+
+func TestClaimPegInUseCase_Run_WarnsAndSkipsWhenGasFeeIsAboveAmount(t *testing.T) {
+	f := newClaimPegInFixtures()
+	f.expectPreparedClaim()
+	f.expectFronting(nil, blockchain.GasFeeTooHighError)
+	logged := test.AssertLogContains(t, "level=warning msg=\""+pegin.LogPegInClaimGasFeeTooHigh(claimRskAddress, claimDepositTxID, claimGasPrice()))
+
+	require.NoError(t, f.run())
+	assert.True(t, logged())
+	f.pegIn.AssertNotCalled(t, "EstimateRequestPegInGas", mock.Anything, mock.Anything)
+	f.claims.AssertNotCalled(t, "Add", mock.Anything, mock.Anything)
+	f.assertExpectations(t)
+}
+
+func TestClaimPegInUseCase_Run_SkipsWhenContractLeavesNothingToFront(t *testing.T) {
+	log.SetLevel(log.DebugLevel)
+	f := newClaimPegInFixtures()
+	f.expectPreparedClaim()
+	f.expectFronting(entities.NewWei(0), nil)
+	logged := test.AssertLogContains(t, pegin.LogPegInClaimNothingToFront(claimRskAddress, claimDepositTxID))
+
+	require.NoError(t, f.run())
+	assert.True(t, logged())
+	f.pegIn.AssertNotCalled(t, "EstimateRequestPegInGas", mock.Anything, mock.Anything)
+	f.claims.AssertNotCalled(t, "Add", mock.Anything, mock.Anything)
+	f.assertExpectations(t)
+}
+
+func TestClaimPegInUseCase_Run_KeepsClaimGasPriceUnderContractCap(t *testing.T) {
+	cases := []struct {
+		name            string
+		suggested       *entities.Wei
+		minimum         *entities.Wei
+		maxAboveBaseFee uint64
+		expected        *entities.Wei
+		capped          bool
+	}{
+		{name: "suggested price under the cap", suggested: entities.NewWei(64680000), minimum: entities.NewWei(55000000), maxAboveBaseFee: 2000, expected: entities.NewWei(64680000)},
+		{name: "suggested price above the cap", suggested: entities.NewWei(64680001), minimum: entities.NewWei(55000000), maxAboveBaseFee: 2000, expected: entities.NewWei(64680000), capped: true},
+		{name: "cap without room above the block minimum", suggested: entities.NewWei(60500000), minimum: entities.NewWei(55000000), maxAboveBaseFee: 100, expected: entities.NewWei(55000000), capped: true},
+		{name: "suggested price below the block minimum", suggested: entities.NewWei(54999999), minimum: entities.NewWei(55000000), maxAboveBaseFee: 2000, expected: entities.NewWei(55000000)},
+		{name: "zero block minimum", suggested: entities.NewWei(60000000), minimum: entities.NewWei(0), maxAboveBaseFee: 2000, expected: entities.NewWei(0), capped: true},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			log.SetLevel(log.DebugLevel)
+			f := newClaimPegInFixtures()
+			configuration := claimConfiguration()
+			configuration.MaxGasPriceAboveBaseFee = testCase.maxAboveBaseFee
+			f.expectConfirmedDeposit(claimDepositAmount())
+			f.configurations.EXPECT().GetPegInConfiguration().Return(configuration, nil).Once()
+			f.configurations.EXPECT().CalculatePegInFee(claimDepositAmount()).Return(claimFee(), nil).Once()
+			f.expectSpvProof()
+			f.rskRpc.EXPECT().GasPrice(mock.Anything).Return(testCase.suggested, nil).Once()
+			f.rskRpc.EXPECT().MinimumGasPrice(mock.Anything).Return(testCase.minimum, nil).Once()
+			f.pegIn.EXPECT().RequiredPegInFronting(mock.MatchedBy(func(txConfig blockchain.TransactionConfig) bool {
+				return txConfig.Value.Cmp(claimProbeValue()) == 0 && txConfig.GasPrice.Cmp(testCase.expected) == 0 && txConfig.GasLimit == nil
+			}), claimParams()).Return(nil, assert.AnError).Once()
+			logged := test.LogContains(t, pegin.LogPegInClaimGasPriceCapped(testCase.suggested, testCase.expected))
+
+			require.ErrorIs(t, f.run(), assert.AnError)
+			assert.Equal(t, testCase.capped, logged())
+			f.assertExpectations(t)
+		})
+	}
+}
+
 func TestClaimPegInUseCase_Run_SendsOnlyUpToTheMaximumAndStoresTheFullDeposit(t *testing.T) {
 	f := newClaimPegInFixtures()
 	maxAmount := mustWei(t, "100000000000000000000")
 	amount := mustWei(t, "100000000010000000000")
 	fee := entities.NewUWei(1001000000000000000)
-	value := mustWei(t, "98999000000000000000")
+	probe := mustWei(t, "98999000000000000000")
+	value := mustWei(t, "98998900000000000000")
 	configuration := claimConfiguration()
 	configuration.MaxAmount = maxAmount
-	configuration.ClaimGasFee = entities.NewWei(0)
 	f.expectConfirmedDeposit(amount)
 	f.configurations.EXPECT().GetPegInConfiguration().Return(configuration, nil).Once()
 	f.configurations.EXPECT().CalculatePegInFee(maxAmount).Return(fee, nil).Once()
 	f.expectSpvProof()
-	f.expectDryRun(value, nil)
+	f.expectGasPrice()
+	f.expectFrontingFor(probe, value, nil)
 	f.expectFunding(value, mustWei(t, "99000000000000000000"))
+	f.expectRepricing(value, mustWei(t, "99000000000000000000"))
 	added := f.expectAdd(nil)
 	f.pegIn.EXPECT().RequestPegIn(blockchain.NewTransactionConfig(value, claimGasLimit, claimGasPrice()), claimParams()).
 		Return(claimReceipt(), nil).Once()
@@ -363,7 +488,7 @@ func TestClaimPegInUseCase_Run_SendsOnlyUpToTheMaximumAndStoresTheFullDeposit(t 
 		State:       rootstock.PegInClaimSubmitting,
 		Amount:      amount,
 		Fee:         fee,
-		GasFee:      entities.NewWei(0),
+		GasFee:      claimGasFee(),
 		Value:       value,
 		CreatedAt:   added.CreatedAt,
 		UpdatedAt:   added.UpdatedAt,
@@ -409,8 +534,10 @@ func TestClaimPegInUseCase_Run_RetriesARetryableFailureKeepingItsCreationTime(t 
 	f.configurations.EXPECT().GetPegInConfiguration().Return(claimConfiguration(), nil).Once()
 	f.configurations.EXPECT().CalculatePegInFee(claimDepositAmount()).Return(claimFee(), nil).Once()
 	f.expectSpvProof()
-	f.expectDryRun(claimValue(), nil)
+	f.expectGasPrice()
+	f.expectFronting(claimValue(), nil)
 	f.expectFunding(claimValue(), claimRequiredBalance())
+	f.expectRepricing(claimValue(), claimRequiredBalance())
 	added := f.expectAdd(nil)
 	f.expectSend(claimReceipt(), nil)
 	f.expectEvent(claimEvent(true, claimPegInID), nil)
@@ -476,7 +603,8 @@ func TestClaimPegInUseCase_Run_LetsTheDryRunDecideUnderASoftPause(t *testing.T) 
 	f.configurations.EXPECT().GetPegInConfiguration().Return(claimConfiguration(), nil).Once()
 	f.configurations.EXPECT().CalculatePegInFee(claimDepositAmount()).Return(claimFee(), nil).Once()
 	f.expectSpvProof()
-	f.expectDryRun(claimValue(), blockchain.ContractPausedError)
+	f.expectGasPrice()
+	f.expectFronting(claimValue(), blockchain.ContractPausedError)
 
 	require.NoError(t, f.run())
 	f.claims.AssertNotCalled(t, "Add", mock.Anything, mock.Anything)
@@ -495,7 +623,7 @@ func TestClaimPegInUseCase_Run_RejectsAnOversizedDeposit(t *testing.T) {
 	require.ErrorIs(t, err, pegin.DataCapExceededError)
 	require.ErrorContains(t, err, string(usecases.ClaimPegInId))
 	f.configurations.AssertNotCalled(t, "GetPegInConfiguration")
-	f.pegIn.AssertNotCalled(t, "SimulateRequestPegIn", mock.Anything, mock.Anything)
+	f.pegIn.AssertNotCalled(t, "RequiredPegInFronting", mock.Anything, mock.Anything)
 	f.claims.AssertNotCalled(t, "Add", mock.Anything, mock.Anything)
 }
 
@@ -559,8 +687,9 @@ func TestClaimPegInUseCase_Run_SkipsDepositBelowMinimumWithoutReadsUntilRetryInt
 	f.expectBelowMinimumCheck()
 	require.NoError(t, f.run())
 
-	defer test.AssertLogContains(t, pegin.LogPegInClaimWaitingBelowMinimum(claimRskAddress, claimDepositTxID, time.Hour))()
+	waiting := test.AssertLogContains(t, pegin.LogPegInClaimWaitingRecheck(claimRskAddress, claimDepositTxID, time.Hour))
 	require.NoError(t, f.run())
+	assert.True(t, waiting())
 	f.assertExpectations(t)
 }
 
@@ -625,37 +754,35 @@ func TestClaimPegInUseCase_Run_SkipsWhenTheFeesExceedTheAmount(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectConfirmedDeposit(claimDepositAmount())
 	f.configurations.EXPECT().GetPegInConfiguration().Return(claimConfiguration(), nil).Once()
-	fee := new(entities.Wei).Sub(claimDepositAmount(), claimGasFee())
-	fee.Add(fee, entities.NewWei(1))
+	fee := new(entities.Wei).Add(claimDepositAmount(), entities.NewWei(1))
 	f.configurations.EXPECT().CalculatePegInFee(claimDepositAmount()).Return(fee, nil).Once()
-	defer test.AssertLogContains(t, pegin.LogPegInClaimDeductionAboveAmount(
-		claimRskAddress, claimDepositTxID, claimDepositAmount(), new(entities.Wei).Add(claimDepositAmount(), entities.NewWei(1)),
-	))()
+	logged := test.AssertLogContains(t, pegin.LogPegInClaimFeeAboveAmount(claimRskAddress, claimDepositTxID, claimDepositAmount(), fee))
 
 	require.NoError(t, f.run())
+	assert.True(t, logged())
 	f.btcRpc.AssertNotCalled(t, "GetTransactionBlockInfo", claimDepositTxID)
 	f.assertExpectations(t)
 }
 
-func TestClaimPegInUseCase_Run_ClaimsADepositTheFeesConsumeExactly(t *testing.T) {
+func TestClaimPegInUseCase_Run_SimulatesDepositFeeConsumesExactly(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectConfirmedDeposit(claimDepositAmount())
 	f.configurations.EXPECT().GetPegInConfiguration().Return(claimConfiguration(), nil).Once()
-	fee := new(entities.Wei).Sub(claimDepositAmount(), claimGasFee())
-	f.configurations.EXPECT().CalculatePegInFee(claimDepositAmount()).Return(fee, nil).Once()
+	f.configurations.EXPECT().CalculatePegInFee(claimDepositAmount()).Return(claimDepositAmount(), nil).Once()
 	f.expectSpvProof()
-	f.pegIn.EXPECT().SimulateRequestPegIn(mock.MatchedBy(func(txConfig blockchain.TransactionConfig) bool {
-		return txConfig.Value.Cmp(entities.NewWei(0)) == 0 && txConfig.GasLimit == nil
-	}), claimParams()).Return(blockchain.ContractPausedError).Once()
+	f.expectGasPrice()
+	f.pegIn.EXPECT().RequiredPegInFronting(mock.MatchedBy(func(txConfig blockchain.TransactionConfig) bool {
+		return txConfig.Value.Cmp(entities.NewWei(0)) == 0 && txConfig.GasPrice.Cmp(claimGasPrice()) == 0 && txConfig.GasLimit == nil
+	}), claimParams()).Return(nil, assert.AnError).Once()
 
-	require.NoError(t, f.run())
+	require.ErrorIs(t, f.run(), assert.AnError)
 	f.assertExpectations(t)
 }
 
 func TestClaimPegInUseCase_Run_RecordsARaceLostInTheDryRun(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectPreparedClaim()
-	f.expectDryRun(claimValue(), blockchain.PegInAlreadyProcessedError)
+	f.expectFronting(claimValue(), blockchain.PegInAlreadyProcessedError)
 	f.expectClaimRecord(claimRecord(claimOtherProvider, claimRequestBlock), nil)
 	f.expectProviderAddress()
 	added := f.expectAdd(nil)
@@ -672,7 +799,7 @@ func TestClaimPegInUseCase_Run_RecordsARaceLostInTheDryRun(t *testing.T) {
 func TestClaimPegInUseCase_Run_IgnoresARaceLostClaimStoredMeanwhile(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectPreparedClaim()
-	f.expectDryRun(claimValue(), blockchain.PegInAlreadyProcessedError)
+	f.expectFronting(claimValue(), blockchain.PegInAlreadyProcessedError)
 	f.expectClaimRecord(claimRecord(claimOtherProvider, claimRequestBlock), nil)
 	f.expectProviderAddress()
 	f.expectAdd(rootstock.PegInClaimExistsError)
@@ -684,7 +811,7 @@ func TestClaimPegInUseCase_Run_IgnoresARaceLostClaimStoredMeanwhile(t *testing.T
 func TestClaimPegInUseCase_Run_ReturnsTheRaceLostStoreError(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectPreparedClaim()
-	f.expectDryRun(claimValue(), blockchain.PegInAlreadyProcessedError)
+	f.expectFronting(claimValue(), blockchain.PegInAlreadyProcessedError)
 	f.expectClaimRecord(claimRecord(claimOtherProvider, claimRequestBlock), nil)
 	f.expectProviderAddress()
 	f.expectAdd(assert.AnError)
@@ -707,7 +834,7 @@ func TestClaimPegInUseCase_Run_SkipsWhileTheDryRunSaysNotYet(t *testing.T) {
 			log.SetLevel(log.DebugLevel)
 			f := newClaimPegInFixtures()
 			f.expectPreparedClaim()
-			f.expectDryRun(claimValue(), dryRunErr)
+			f.expectFronting(claimValue(), dryRunErr)
 			defer test.AssertLogContains(t, pegin.LogPegInClaimNotClaimable(claimRskAddress, claimDepositTxID, dryRunErr))()
 
 			require.NoError(t, f.run())
@@ -720,7 +847,7 @@ func TestClaimPegInUseCase_Run_SkipsWhileTheDryRunSaysNotYet(t *testing.T) {
 func TestClaimPegInUseCase_Run_ReturnsAnUnexpectedDryRunError(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectPreparedClaim()
-	f.expectDryRun(claimValue(), blockchain.IncorrectFrontingError)
+	f.expectFronting(claimValue(), blockchain.IncorrectFrontingError)
 
 	err := f.run()
 	require.ErrorIs(t, err, blockchain.IncorrectFrontingError)
@@ -752,6 +879,7 @@ func TestClaimPegInUseCase_Run_WithdrawsWholeContractBalanceWhenWalletCantCoverC
 	f.expectShortWallet(walletBalance, contractBalance)
 	f.pegIn.EXPECT().Withdraw(contractBalance).Return(nil).Once()
 	f.wallet.EXPECT().GetBalance(mock.Anything).Return(new(entities.Wei).Add(walletBalance, contractBalance), nil).Once()
+	f.expectRepricing(claimValue(), claimRequiredBalance())
 	added := f.expectAdd(nil)
 	f.expectSend(claimReceipt(), nil)
 	f.expectEvent(claimEvent(true, claimPegInID), nil)
@@ -777,6 +905,7 @@ func TestClaimPegInUseCase_Run_WithdrawsUnderLiquidityAndWalletMutexes(t *testin
 		return nil
 	}).Once()
 	f.wallet.EXPECT().GetBalance(mock.Anything).Return(claimRequiredBalance(), nil).Once()
+	f.expectRepricing(claimValue(), claimRequiredBalance())
 	f.expectAdd(nil)
 	f.expectSend(claimReceipt(), nil)
 	f.expectEvent(claimEvent(true, claimPegInID), nil)
@@ -806,7 +935,7 @@ func TestClaimPegInUseCase_Run_SkipsWhenWalletIsStillShortAfterWithdraw(t *testi
 func TestClaimPegInUseCase_Run_ReturnsContractBalanceReadError(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectPreparedClaim()
-	f.expectDryRun(claimValue(), nil)
+	f.expectFronting(claimValue(), nil)
 	f.expectFunding(claimValue(), entities.NewWei(1000))
 	f.provider.On("RskAddress").Return(claimProviderAddress).Once()
 	f.pegIn.EXPECT().GetBalance(claimProviderAddress).Return(nil, assert.AnError).Once()
@@ -850,8 +979,9 @@ func TestClaimPegInUseCase_Run_SkipsAClaimStoredConcurrently(t *testing.T) {
 	log.SetLevel(log.DebugLevel)
 	f := newClaimPegInFixtures()
 	f.expectPreparedClaim()
-	f.expectDryRun(claimValue(), nil)
+	f.expectFronting(claimValue(), nil)
 	f.expectFunding(claimValue(), claimRequiredBalance())
+	f.expectRepricing(claimValue(), claimRequiredBalance())
 	f.expectAdd(rootstock.PegInClaimExistsError)
 	logged := test.AssertLogContains(t, pegin.LogPegInClaimStoredMeanwhile(claimRskAddress, claimDepositTxID))
 
@@ -865,8 +995,8 @@ func TestClaimPegInUseCase_Run_SkipsAClaimStoredConcurrently(t *testing.T) {
 func TestClaimPegInUseCase_Run_RecordsARaceLostInTheGasEstimate(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectPreparedClaim()
-	f.expectDryRun(claimValue(), nil)
-	f.pegIn.EXPECT().EstimateRequestPegInGas(blockchain.NewTransactionConfig(claimValue(), 0, nil), claimParams()).
+	f.expectFronting(claimValue(), nil)
+	f.pegIn.EXPECT().EstimateRequestPegInGas(blockchain.NewTransactionConfig(claimValue(), 0, claimGasPrice()), claimParams()).
 		Return(uint64(0), blockchain.PegInAlreadyProcessedError).Once()
 	f.expectClaimRecord(claimRecord(claimOtherProvider, claimRequestBlock), nil)
 	f.expectProviderAddress()
@@ -892,14 +1022,15 @@ func assertMutexHeld(t *testing.T, mutex *sync.Mutex, message string) {
 func TestClaimPegInUseCase_Run_HoldsTheLiquidityAndWalletMutexesFromTheBalanceCheckToTheSend(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectPreparedClaim()
-	f.expectDryRun(claimValue(), nil)
-	f.pegIn.EXPECT().EstimateRequestPegInGas(mock.Anything, mock.Anything).Return(claimGasLimit, nil).Once()
-	f.rskRpc.EXPECT().GasPrice(mock.Anything).Return(claimGasPrice(), nil).Once()
+	f.expectFronting(claimValue(), nil)
+	f.pegIn.EXPECT().EstimateRequestPegInGas(mock.Anything, mock.Anything).Return(claimGasLimit, nil).Twice()
 	f.wallet.EXPECT().GetBalance(mock.Anything).RunAndReturn(func(context.Context) (*entities.Wei, error) {
 		assertMutexHeld(t, f.liquidityMutex, "the balance check runs under the liquidity mutex")
 		assertMutexHeld(t, f.walletMutex, "the balance check runs under the wallet mutex")
 		return claimRequiredBalance(), nil
-	}).Once()
+	}).Twice()
+	f.expectGasPrice()
+	f.expectFrontingFor(claimValue(), claimValue(), nil)
 	f.expectAdd(nil)
 	f.pegIn.EXPECT().RequestPegIn(mock.Anything, mock.Anything).
 		RunAndReturn(func(blockchain.TransactionConfig, blockchain.RequestPegInParams) (blockchain.TransactionReceipt, error) {
@@ -920,6 +1051,62 @@ func TestClaimPegInUseCase_Run_HoldsTheLiquidityAndWalletMutexesFromTheBalanceCh
 	require.NoError(t, f.run())
 	assert.True(t, f.liquidityMutex.TryLock(), "the liquidity mutex is released after the claim")
 	assert.True(t, f.walletMutex.TryLock(), "the wallet mutex is released after the claim")
+	f.assertExpectations(t)
+}
+
+func TestClaimPegInUseCase_Run_RepricesClaimUnderWalletMutexAfterFunding(t *testing.T) {
+	f := newClaimPegInFixtures()
+	f.expectShortWallet(entities.NewWei(1000), claimRequiredBalance())
+	withdrawn := false
+	f.pegIn.EXPECT().Withdraw(claimRequiredBalance()).RunAndReturn(func(*entities.Wei) error {
+		withdrawn = true
+		return nil
+	}).Once()
+	f.wallet.EXPECT().GetBalance(mock.Anything).Return(claimRequiredBalance(), nil).Once()
+	repricedGasPrice := entities.NewWei(56000000)
+	repricedValue := entities.NewUWei(4948906000000000000)
+	f.rskRpc.EXPECT().GasPrice(mock.Anything).RunAndReturn(func(context.Context) (*entities.Wei, error) {
+		assert.True(t, withdrawn, "the claim is repriced after the funding withdraw")
+		assertMutexHeld(t, f.walletMutex, "the claim is repriced under the wallet mutex")
+		return repricedGasPrice, nil
+	}).Once()
+	f.rskRpc.EXPECT().MinimumGasPrice(mock.Anything).Return(entities.NewWei(50000000), nil).Once()
+	f.pegIn.EXPECT().RequiredPegInFronting(blockchain.NewTransactionConfig(claimValue(), 0, repricedGasPrice), claimParams()).
+		Return(repricedValue, nil).Once()
+	f.pegIn.EXPECT().EstimateRequestPegInGas(blockchain.NewTransactionConfig(repricedValue, 0, repricedGasPrice), claimParams()).
+		Return(claimGasLimit, nil).Once()
+	f.wallet.EXPECT().GetBalance(mock.Anything).Return(mustWei(t, "4948922800000000000"), nil).Once()
+	added := f.expectAdd(nil)
+	f.pegIn.EXPECT().RequestPegIn(blockchain.NewTransactionConfig(repricedValue, claimGasLimit, repricedGasPrice), claimParams()).
+		Return(claimReceipt(), nil).Once()
+	f.expectEvent(claimEvent(true, claimPegInID), nil)
+	f.expectUpdate(nil)
+
+	require.NoError(t, f.run())
+	repriced := expectedClaim(rootstock.PegInClaimSubmitting, *added)
+	repriced.GasFee = entities.NewWei(94000000000000)
+	repriced.Value = repricedValue
+	assert.Equal(t, repriced, *added)
+	f.assertExpectations(t)
+}
+
+func TestClaimPegInUseCase_Run_RecordsRaceLostFoundWhenRepricing(t *testing.T) {
+	f := newClaimPegInFixtures()
+	f.expectPreparedClaim()
+	f.expectFronting(claimValue(), nil)
+	f.expectFunding(claimValue(), claimRequiredBalance())
+	f.expectGasPrice()
+	f.expectFrontingFor(claimValue(), nil, blockchain.PegInAlreadyProcessedError)
+	f.expectClaimRecord(claimRecord(claimOtherProvider, claimRequestBlock), nil)
+	f.expectProviderAddress()
+	added := f.expectAdd(nil)
+	logged := test.AssertLogContains(t, pegin.LogPegInClaimRaceLost(claimRskAddress, claimDepositTxID))
+
+	require.NoError(t, f.run())
+	assert.True(t, logged())
+	assert.Equal(t, expectedClaim(rootstock.PegInClaimRaceLost, *added), *added)
+	f.pegIn.AssertNotCalled(t, "RequestPegIn", mock.Anything, mock.Anything)
+	assert.True(t, f.walletMutex.TryLock(), "the wallet mutex is released after a race lost while repricing")
 	f.assertExpectations(t)
 }
 
@@ -1033,6 +1220,91 @@ func TestClaimPegInUseCase_Run_KeepsTheLocalPegInIdWhenTheEventDiffers(t *testin
 	f.assertExpectations(t)
 }
 
+const claimDestinationContract = "0x5B38Da6a701c568545dCfcB03FcB875f56beddC4"
+
+func TestClaimPegInUseCase_Run_RecordsDepositContractCall(t *testing.T) {
+	cases := []struct {
+		name        string
+		callSuccess bool
+	}{
+		{name: "successful call", callSuccess: true},
+		{name: "failed call", callSuccess: false},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			f := newClaimPegInFixtures()
+			f.expectSubmittedClaim()
+			f.expectSend(claimReceipt(), nil)
+			event := claimEvent(testCase.callSuccess, claimPegInID)
+			event.Destination = claimDestinationContract
+			f.expectEvent(event, nil)
+			updated := f.expectUpdate(nil)
+			logs := test.LogContains(t, pegin.LogPegInClaimCalledContract(claimDepositTxID, claimTxHash, claimDestinationContract))
+
+			require.NoError(t, f.run())
+			assert.True(t, logs())
+			claimed := expectedClaim(rootstock.PegInClaimClaimed, *updated)
+			claimed.TxHash = claimTxHash
+			claimed.CallSuccess = testCase.callSuccess
+			assert.Equal(t, claimed, *updated)
+			f.assertExpectations(t)
+		})
+	}
+}
+
+func TestClaimPegInUseCase_Run_NamesContractFailedCallPaid(t *testing.T) {
+	f := newClaimPegInFixtures()
+	f.expectSubmittedClaim()
+	f.expectSend(claimReceipt(), nil)
+	event := claimEvent(false, claimPegInID)
+	event.Destination = claimDestinationContract
+	f.expectEvent(event, nil)
+	f.expectUpdate(nil)
+	logged := test.AssertLogContains(t, "level=warning msg=\""+pegin.LogPegInClaimUserPaymentFailed(claimDestinationContract, claimDepositTxID, claimTxHash))
+
+	require.NoError(t, f.run())
+	assert.True(t, logged())
+	f.assertExpectations(t)
+}
+
+func TestClaimPegInUseCase_Run_DoesNotLogContractCallForUserPayment(t *testing.T) {
+	f := newClaimPegInFixtures()
+	f.expectSubmittedClaim()
+	f.expectSend(claimReceipt(), nil)
+	f.expectEvent(claimEvent(true, claimPegInID), nil)
+	f.expectUpdate(nil)
+	logs := test.LogContains(t, "called contract")
+
+	require.NoError(t, f.run())
+	assert.False(t, logs())
+	f.assertExpectations(t)
+}
+
+func TestClaimPegInUseCase_Run_SkipsRejectedCallDataUntilRecheckInterval(t *testing.T) {
+	cases := []error{
+		fmt.Errorf("%w: WrongMagic", blockchain.InvalidOpReturnError),
+		fmt.Errorf("%w: 600000 requested, 500000 allowed", blockchain.CallGasOutOfRangeError),
+	}
+	for _, rejection := range cases {
+		t.Run(rejection.Error(), func(t *testing.T) {
+			log.SetLevel(log.DebugLevel)
+			f := newClaimPegInFixturesWithRetryInterval(time.Hour)
+			f.expectPreparedClaim()
+			f.expectFronting(nil, rejection)
+			rejected := test.AssertLogContains(t, "level=info msg=\""+pegin.LogPegInClaimRejectedDeposit(claimRskAddress, claimDepositTxID, rejection))
+
+			require.NoError(t, f.run())
+			assert.True(t, rejected())
+			waiting := test.AssertLogContains(t, pegin.LogPegInClaimWaitingRecheck(claimRskAddress, claimDepositTxID, time.Hour))
+			require.NoError(t, f.run())
+			assert.True(t, waiting())
+			f.pegIn.AssertNumberOfCalls(t, "RequiredPegInFronting", 1)
+			f.claims.AssertNotCalled(t, "Add", mock.Anything, mock.Anything)
+			f.assertExpectations(t)
+		})
+	}
+}
+
 func TestClaimPegInUseCase_Run_RecordsAFailedUserPayment(t *testing.T) {
 	f := newClaimPegInFixtures()
 	f.expectSubmittedClaim()
@@ -1095,7 +1367,7 @@ func TestClaimPegInUseCase_Run_FailsWhenThePegInIdInputsAreNotHex(t *testing.T) 
 			var invalidByte hex.InvalidByteError
 			require.ErrorAs(t, err, &invalidByte)
 			assert.Equal(t, hex.InvalidByteError('n'), invalidByte)
-			f.pegIn.AssertNotCalled(t, "SimulateRequestPegIn", mock.Anything, mock.Anything)
+			f.pegIn.AssertNotCalled(t, "RequiredPegInFronting", mock.Anything, mock.Anything)
 			f.assertExpectations(t)
 		})
 	}
@@ -1187,22 +1459,6 @@ func claimSteps() []claimStep {
 			},
 		},
 		{
-			name:    "dry run",
-			succeed: func(f *claimPegInFixtures) { f.expectDryRun(claimValue(), nil) },
-			fail:    func(f *claimPegInFixtures) { f.expectDryRun(claimValue(), assert.AnError) },
-		},
-		{
-			name: "gas estimate",
-			succeed: func(f *claimPegInFixtures) {
-				f.pegIn.EXPECT().EstimateRequestPegInGas(blockchain.NewTransactionConfig(claimValue(), 0, nil), claimParams()).
-					Return(claimGasLimit, nil).Once()
-			},
-			fail: func(f *claimPegInFixtures) {
-				f.pegIn.EXPECT().EstimateRequestPegInGas(blockchain.NewTransactionConfig(claimValue(), 0, nil), claimParams()).
-					Return(0, assert.AnError).Once()
-			},
-		},
-		{
 			name: "gas price read",
 			succeed: func(f *claimPegInFixtures) {
 				f.rskRpc.EXPECT().GasPrice(mock.Anything).Return(claimGasPrice(), nil).Once()
@@ -1212,7 +1468,75 @@ func claimSteps() []claimStep {
 			},
 		},
 		{
+			name: "minimum gas price read",
+			succeed: func(f *claimPegInFixtures) {
+				f.rskRpc.EXPECT().MinimumGasPrice(mock.Anything).Return(claimMinimumGasPrice(), nil).Once()
+			},
+			fail: func(f *claimPegInFixtures) {
+				f.rskRpc.EXPECT().MinimumGasPrice(mock.Anything).Return(nil, assert.AnError).Once()
+			},
+		},
+		{
+			name:    "fronting simulation",
+			succeed: func(f *claimPegInFixtures) { f.expectFronting(claimValue(), nil) },
+			fail:    func(f *claimPegInFixtures) { f.expectFronting(nil, assert.AnError) },
+		},
+		{
+			name: "gas estimate",
+			succeed: func(f *claimPegInFixtures) {
+				f.pegIn.EXPECT().EstimateRequestPegInGas(blockchain.NewTransactionConfig(claimValue(), 0, claimGasPrice()), claimParams()).
+					Return(claimGasLimit, nil).Once()
+			},
+			fail: func(f *claimPegInFixtures) {
+				f.pegIn.EXPECT().EstimateRequestPegInGas(blockchain.NewTransactionConfig(claimValue(), 0, claimGasPrice()), claimParams()).
+					Return(0, assert.AnError).Once()
+			},
+		},
+		{
 			name: "wallet balance read",
+			succeed: func(f *claimPegInFixtures) {
+				f.wallet.EXPECT().GetBalance(mock.Anything).Return(claimRequiredBalance(), nil).Once()
+			},
+			fail: func(f *claimPegInFixtures) {
+				f.wallet.EXPECT().GetBalance(mock.Anything).Return(nil, assert.AnError).Once()
+			},
+		},
+		{
+			name: "repriced gas price read",
+			succeed: func(f *claimPegInFixtures) {
+				f.rskRpc.EXPECT().GasPrice(mock.Anything).Return(claimGasPrice(), nil).Once()
+			},
+			fail: func(f *claimPegInFixtures) {
+				f.rskRpc.EXPECT().GasPrice(mock.Anything).Return(nil, assert.AnError).Once()
+			},
+		},
+		{
+			name: "repriced minimum gas price read",
+			succeed: func(f *claimPegInFixtures) {
+				f.rskRpc.EXPECT().MinimumGasPrice(mock.Anything).Return(claimMinimumGasPrice(), nil).Once()
+			},
+			fail: func(f *claimPegInFixtures) {
+				f.rskRpc.EXPECT().MinimumGasPrice(mock.Anything).Return(nil, assert.AnError).Once()
+			},
+		},
+		{
+			name:    "repriced fronting simulation",
+			succeed: func(f *claimPegInFixtures) { f.expectFrontingFor(claimValue(), claimValue(), nil) },
+			fail:    func(f *claimPegInFixtures) { f.expectFrontingFor(claimValue(), nil, assert.AnError) },
+		},
+		{
+			name: "repriced gas estimate",
+			succeed: func(f *claimPegInFixtures) {
+				f.pegIn.EXPECT().EstimateRequestPegInGas(blockchain.NewTransactionConfig(claimValue(), 0, claimGasPrice()), claimParams()).
+					Return(claimGasLimit, nil).Once()
+			},
+			fail: func(f *claimPegInFixtures) {
+				f.pegIn.EXPECT().EstimateRequestPegInGas(blockchain.NewTransactionConfig(claimValue(), 0, claimGasPrice()), claimParams()).
+					Return(0, assert.AnError).Once()
+			},
+		},
+		{
+			name: "repriced wallet balance read",
 			succeed: func(f *claimPegInFixtures) {
 				f.wallet.EXPECT().GetBalance(mock.Anything).Return(claimRequiredBalance(), nil).Once()
 			},
@@ -1242,6 +1566,7 @@ func TestClaimPegInUseCase_Run_ReturnsTheErrorOfEachStep(t *testing.T) {
 			require.ErrorIs(t, err, assert.AnError)
 			require.ErrorContains(t, err, string(usecases.ClaimPegInId))
 			f.pegIn.AssertNotCalled(t, "RequestPegIn", mock.Anything, mock.Anything)
+			assert.True(t, f.walletMutex.TryLock(), "the wallet mutex is released after a failed step")
 			f.assertExpectations(t)
 		})
 	}

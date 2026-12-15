@@ -12,6 +12,7 @@ import (
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
+	gethrpc "github.com/ethereum/go-ethereum/rpc"
 	"github.com/rsksmart/liquidity-provider-server/internal/adapters/dataproviders/rootstock"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/blockchain"
@@ -148,6 +149,58 @@ func TestRskjRpcServer_GasPrice(t *testing.T) {
 		gasPrice, err := rpc.GasPrice(context.Background())
 		require.Error(t, err)
 		assert.Nil(t, gasPrice)
+	})
+}
+
+type latestBlockService struct {
+	block            map[string]any
+	err              error
+	number           string
+	fullTransactions bool
+}
+
+func (service *latestBlockService) GetBlockByNumber(number string, fullTransactions bool) (map[string]any, error) {
+	service.number = number
+	service.fullTransactions = fullTransactions
+	return service.block, service.err
+}
+
+func newMinimumGasPriceServer(t *testing.T, service *latestBlockService) blockchain.RootstockRpcServer {
+	t.Helper()
+	server := gethrpc.NewServer()
+	require.NoError(t, server.RegisterName("eth", service))
+	t.Cleanup(server.Stop)
+	rawClient := gethrpc.DialInProc(server)
+	t.Cleanup(rawClient.Close)
+	client := &mocks.RpcClientBindingMock{}
+	client.EXPECT().Client().Return(rawClient)
+	return rootstock.NewRskjRpcServer(rootstock.NewRskClient(client), rootstock.RetryParams{})
+}
+
+func TestRskjRpcServer_MinimumGasPrice(t *testing.T) {
+	t.Run("reads the minimum gas price of the latest block", func(t *testing.T) {
+		service := &latestBlockService{block: map[string]any{"number": "0x7b", "minimumGasPrice": "0x3938700"}}
+		server := newMinimumGasPriceServer(t, service)
+
+		minimum, err := server.MinimumGasPrice(context.Background())
+		require.NoError(t, err)
+		assert.Equal(t, entities.NewWei(60000000), minimum)
+		assert.Equal(t, "latest", service.number)
+		assert.False(t, service.fullTransactions)
+	})
+	t.Run("fails when the latest block has no minimum gas price", func(t *testing.T) {
+		server := newMinimumGasPriceServer(t, &latestBlockService{block: map[string]any{"number": "0x7b"}})
+
+		minimum, err := server.MinimumGasPrice(context.Background())
+		require.ErrorIs(t, err, rootstock.ErrMissingMinimumGasPrice)
+		assert.Nil(t, minimum)
+	})
+	t.Run("returns the node error", func(t *testing.T) {
+		server := newMinimumGasPriceServer(t, &latestBlockService{err: assert.AnError})
+
+		minimum, err := server.MinimumGasPrice(context.Background())
+		require.ErrorContains(t, err, assert.AnError.Error())
+		assert.Nil(t, minimum)
 	})
 }
 

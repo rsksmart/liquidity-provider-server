@@ -9,15 +9,16 @@ type ConfirmationTier struct {
 }
 
 type PegInConfiguration struct {
-	FixedFee          *entities.Wei
-	PercentageFee     uint64
-	MinAmount         *entities.Wei
-	MaxAmount         *entities.Wei
-	RegistrantFee     *entities.Wei
-	ClaimGasFee       *entities.Wei
-	ConfirmationTiers []ConfirmationTier
-	PenaltyFee        *entities.Wei
-	ClaimWindow       uint64
+	FixedFee                *entities.Wei
+	PercentageFee           uint64
+	MinAmount               *entities.Wei
+	MaxAmount               *entities.Wei
+	RegistrantFee           *entities.Wei
+	ConfirmationTiers       []ConfirmationTier
+	PenaltyFee              *entities.Wei
+	ClaimWindow             uint64
+	MaxCallGas              uint64
+	MaxGasPriceAboveBaseFee uint64
 }
 
 // PegOutConfiguration is the snapshotted peg-out parameter set from FlyoverConfigurations.

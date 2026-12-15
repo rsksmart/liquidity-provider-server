@@ -118,13 +118,14 @@ func TestFlyoverConfigurationsContractImpl_GetPegInConfiguration(t *testing.T) {
 			MinAmount:     big.NewInt(5000000000000000),
 			MaxAmount:     new(big.Int).SetUint64(10000000000000000000),
 			RegistrantFee: big.NewInt(100000000000000),
-			ClaimGasFee:   big.NewInt(20000000000000),
 			ConfirmationTiers: []bindings.IFlyoverConfigurationsConfirmationTier{
 				{MaxAmount: big.NewInt(1000000000000000000), Confirmations: big.NewInt(2)},
 				{MaxAmount: new(big.Int).SetUint64(10000000000000000000), Confirmations: big.NewInt(6)},
 			},
-			PenaltyFee:  big.NewInt(30000000000000),
-			ClaimWindow: big.NewInt(10800),
+			PenaltyFee:              big.NewInt(30000000000000),
+			ClaimWindow:             big.NewInt(10800),
+			MaxCallGas:              big.NewInt(500000),
+			MaxGasPriceAboveBaseFee: big.NewInt(2000),
 		}
 		contractMock.Caller.EXPECT().CallContract(
 			mock.Anything,
@@ -139,13 +140,14 @@ func TestFlyoverConfigurationsContractImpl_GetPegInConfiguration(t *testing.T) {
 			MinAmount:     entities.NewWei(5000000000000000),
 			MaxAmount:     entities.NewUWei(10000000000000000000),
 			RegistrantFee: entities.NewWei(100000000000000),
-			ClaimGasFee:   entities.NewWei(20000000000000),
 			ConfirmationTiers: []blockchain.ConfirmationTier{
 				{MaxAmount: entities.NewWei(1000000000000000000), Confirmations: 2},
 				{MaxAmount: entities.NewUWei(10000000000000000000), Confirmations: 6},
 			},
-			PenaltyFee:  entities.NewWei(30000000000000),
-			ClaimWindow: 10800,
+			PenaltyFee:              entities.NewWei(30000000000000),
+			ClaimWindow:             10800,
+			MaxCallGas:              500000,
+			MaxGasPriceAboveBaseFee: 2000,
 		}, result)
 		contractMock.Caller.AssertExpectations(t)
 	})

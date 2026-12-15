@@ -79,6 +79,8 @@ func (useCase *ClaimPegInUseCase) storeOnChainClaim(
 	previousTxHash := claim.TxHash
 	claim.State = state
 	claim.CallSuccess = state == rootstock.PegInClaimClaimed && record.Success
+	amounts := pegInClaimAmounts{gasFee: claim.GasFee, value: claim.Value}.withGasFee(record.GasFeeAtClaim)
+	claim.GasFee, claim.Value = amounts.gasFee, amounts.value
 	if claim.TxHash, err = useCase.onChainClaimTxHash(ctx, claim, record); err != nil {
 		return false, fmt.Errorf("%w: %w", PegInClaimRecheckError, err)
 	}

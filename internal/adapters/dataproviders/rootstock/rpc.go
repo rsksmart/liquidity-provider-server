@@ -10,6 +10,7 @@ import (
 
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/blockchain"
@@ -17,6 +18,8 @@ import (
 
 // newAccountGasCost fixed gas amount to add to the estimation if the destination address is a new account
 const newAccountGasCost = 25000
+
+var ErrMissingMinimumGasPrice = errors.New("latest block has no minimumGasPrice")
 
 type rskjRpcServer struct {
 	client      RpcClientBinding
@@ -89,6 +92,26 @@ func (rpc *rskjRpcServer) GasPrice(ctx context.Context) (*entities.Wei, error) {
 	} else {
 		return entities.NewBigWei(result), err
 	}
+}
+
+func (rpc *rskjRpcServer) MinimumGasPrice(ctx context.Context) (*entities.Wei, error) {
+	result, err := rskRetry(rpc.retryParams.Retries, rpc.retryParams.Sleep,
+		func() (*big.Int, error) {
+			var block struct {
+				MinimumGasPrice *hexutil.Big `json:"minimumGasPrice"`
+			}
+			if callErr := rpc.client.Client().CallContext(ctx, &block, "eth_getBlockByNumber", "latest", false); callErr != nil {
+				return nil, callErr
+			}
+			if block.MinimumGasPrice == nil {
+				return nil, ErrMissingMinimumGasPrice
+			}
+			return block.MinimumGasPrice.ToInt(), nil
+		})
+	if err != nil {
+		return nil, err
+	}
+	return entities.NewBigWei(result), nil
 }
 
 func (rpc *rskjRpcServer) GetHeight(ctx context.Context) (uint64, error) {

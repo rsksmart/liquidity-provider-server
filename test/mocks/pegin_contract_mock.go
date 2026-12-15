@@ -583,6 +583,65 @@ func (_c *PeginContractMock_RequestPegIn_Call) RunAndReturn(run func(blockchain.
 	return _c
 }
 
+// RequiredPegInFronting provides a mock function with given fields: txConfig, params
+func (_m *PeginContractMock) RequiredPegInFronting(txConfig blockchain.TransactionConfig, params blockchain.RequestPegInParams) (*entities.Wei, error) {
+	ret := _m.Called(txConfig, params)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RequiredPegInFronting")
+	}
+
+	var r0 *entities.Wei
+	var r1 error
+	if rf, ok := ret.Get(0).(func(blockchain.TransactionConfig, blockchain.RequestPegInParams) (*entities.Wei, error)); ok {
+		return rf(txConfig, params)
+	}
+	if rf, ok := ret.Get(0).(func(blockchain.TransactionConfig, blockchain.RequestPegInParams) *entities.Wei); ok {
+		r0 = rf(txConfig, params)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*entities.Wei)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(blockchain.TransactionConfig, blockchain.RequestPegInParams) error); ok {
+		r1 = rf(txConfig, params)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// PeginContractMock_RequiredPegInFronting_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RequiredPegInFronting'
+type PeginContractMock_RequiredPegInFronting_Call struct {
+	*mock.Call
+}
+
+// RequiredPegInFronting is a helper method to define mock.On call
+//   - txConfig blockchain.TransactionConfig
+//   - params blockchain.RequestPegInParams
+func (_e *PeginContractMock_Expecter) RequiredPegInFronting(txConfig interface{}, params interface{}) *PeginContractMock_RequiredPegInFronting_Call {
+	return &PeginContractMock_RequiredPegInFronting_Call{Call: _e.mock.On("RequiredPegInFronting", txConfig, params)}
+}
+
+func (_c *PeginContractMock_RequiredPegInFronting_Call) Run(run func(txConfig blockchain.TransactionConfig, params blockchain.RequestPegInParams)) *PeginContractMock_RequiredPegInFronting_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(blockchain.TransactionConfig), args[1].(blockchain.RequestPegInParams))
+	})
+	return _c
+}
+
+func (_c *PeginContractMock_RequiredPegInFronting_Call) Return(_a0 *entities.Wei, _a1 error) *PeginContractMock_RequiredPegInFronting_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *PeginContractMock_RequiredPegInFronting_Call) RunAndReturn(run func(blockchain.TransactionConfig, blockchain.RequestPegInParams) (*entities.Wei, error)) *PeginContractMock_RequiredPegInFronting_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ResolvePegIn provides a mock function with given fields: params
 func (_m *PeginContractMock) ResolvePegIn(params blockchain.ResolvePegInParams) (blockchain.TransactionReceipt, error) {
 	ret := _m.Called(params)
@@ -635,53 +694,6 @@ func (_c *PeginContractMock_ResolvePegIn_Call) Return(_a0 blockchain.Transaction
 }
 
 func (_c *PeginContractMock_ResolvePegIn_Call) RunAndReturn(run func(blockchain.ResolvePegInParams) (blockchain.TransactionReceipt, error)) *PeginContractMock_ResolvePegIn_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// SimulateRequestPegIn provides a mock function with given fields: txConfig, params
-func (_m *PeginContractMock) SimulateRequestPegIn(txConfig blockchain.TransactionConfig, params blockchain.RequestPegInParams) error {
-	ret := _m.Called(txConfig, params)
-
-	if len(ret) == 0 {
-		panic("no return value specified for SimulateRequestPegIn")
-	}
-
-	var r0 error
-	if rf, ok := ret.Get(0).(func(blockchain.TransactionConfig, blockchain.RequestPegInParams) error); ok {
-		r0 = rf(txConfig, params)
-	} else {
-		r0 = ret.Error(0)
-	}
-
-	return r0
-}
-
-// PeginContractMock_SimulateRequestPegIn_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SimulateRequestPegIn'
-type PeginContractMock_SimulateRequestPegIn_Call struct {
-	*mock.Call
-}
-
-// SimulateRequestPegIn is a helper method to define mock.On call
-//   - txConfig blockchain.TransactionConfig
-//   - params blockchain.RequestPegInParams
-func (_e *PeginContractMock_Expecter) SimulateRequestPegIn(txConfig interface{}, params interface{}) *PeginContractMock_SimulateRequestPegIn_Call {
-	return &PeginContractMock_SimulateRequestPegIn_Call{Call: _e.mock.On("SimulateRequestPegIn", txConfig, params)}
-}
-
-func (_c *PeginContractMock_SimulateRequestPegIn_Call) Run(run func(txConfig blockchain.TransactionConfig, params blockchain.RequestPegInParams)) *PeginContractMock_SimulateRequestPegIn_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(blockchain.TransactionConfig), args[1].(blockchain.RequestPegInParams))
-	})
-	return _c
-}
-
-func (_c *PeginContractMock_SimulateRequestPegIn_Call) Return(_a0 error) *PeginContractMock_SimulateRequestPegIn_Call {
-	_c.Call.Return(_a0)
-	return _c
-}
-
-func (_c *PeginContractMock_SimulateRequestPegIn_Call) RunAndReturn(run func(blockchain.TransactionConfig, blockchain.RequestPegInParams) error) *PeginContractMock_SimulateRequestPegIn_Call {
 	_c.Call.Return(run)
 	return _c
 }

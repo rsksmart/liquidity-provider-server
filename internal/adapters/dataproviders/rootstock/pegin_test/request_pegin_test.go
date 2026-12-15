@@ -113,19 +113,32 @@ func requestPegInTestParams() blockchain.RequestPegInParams {
 	}
 }
 
-func matchRequestPegInCallMsg(t *testing.T, from common.Address, value *big.Int) any {
+func matchRequestPegInCallMsg(t *testing.T, from common.Address, value, gasPrice *big.Int) any {
+	return matchRequestPegInCallMsgWithGas(t, from, value, gasPrice, 0)
+}
+
+func matchRequestPegInCallMsgWithGas(t *testing.T, from common.Address, value, gasPrice *big.Int, gas uint64) any {
 	expectedData := rootstocktest.MustDecodeHex(t, requestPegInKnownCallData)
 	contract := common.HexToAddress(test.AnyRskAddress)
 	return mock.MatchedBy(func(msg ethereum.CallMsg) bool {
 		return msg.From == from && msg.To != nil && *msg.To == contract &&
-			bytes.Equal(msg.Data, expectedData) && msg.Value != nil && msg.Value.Cmp(value) == 0
+			bytes.Equal(msg.Data, expectedData) && msg.Value != nil && msg.Value.Cmp(value) == 0 &&
+			msg.GasPrice != nil && msg.GasPrice.Cmp(gasPrice) == 0 && msg.Gas == gas
 	})
+}
+
+func revertSelector(id common.Hash) string {
+	return id.Hex()[:10]
+}
+
+func uint256Word(value int64) string {
+	return common.BigToHash(big.NewInt(value)).Hex()[2:]
 }
 
 func pegInRequestedLog(t *testing.T, emitter common.Address, event commitFirstBindings.PeginCommitFirstContractPegInRequested) *geth.Log {
 	t.Helper()
 	abiEvent := rootstocktest.Abis.PegInCommitFirst.Events[commitFirstBindings.PeginCommitFirstContractPegInRequestedEventName]
-	data, err := abiEvent.Inputs.NonIndexed().Pack(event.Amount, event.NetToUser, event.CallSuccess)
+	data, err := abiEvent.Inputs.NonIndexed().Pack(event.Amount, event.NetToUser, event.CallSuccess, event.Destination, event.GasFee)
 	require.NoError(t, err)
 	return &geth.Log{
 		Address: emitter,
@@ -147,6 +160,8 @@ func pegInRequestedTestEvent() commitFirstBindings.PeginCommitFirstContractPegIn
 		Amount:      big.NewInt(5000000000000000),
 		NetToUser:   big.NewInt(4880000000000000),
 		CallSuccess: true,
+		Destination: common.HexToAddress("0x5B38Da6a701c568545dCfcB03FcB875f56beddC4"),
+		GasFee:      big.NewInt(20000000000000),
 	}
 }
 
@@ -173,19 +188,59 @@ func requestPegInTestReceipt(status uint64, logs ...*geth.Log) *geth.Receipt {
 	}
 }
 
-func TestPeginContractImpl_SimulateRequestPegIn(t *testing.T) {
+// nolint:funlen
+func TestPeginContractImpl_RequiredPegInFronting(t *testing.T) {
 	value := entities.NewWei(4880000000000000)
-	txConfig := blockchain.TransactionConfig{Value: value}
+	gasPrice := entities.NewWei(65000000)
+	txConfig := blockchain.TransactionConfig{Value: value, GasPrice: gasPrice}
 
-	t.Run("accepts a call that does not revert", func(t *testing.T) {
+	t.Run("returns the given value when the call at the given gas price does not revert", func(t *testing.T) {
 		h := newRequestPegInHarness(t)
 		h.signer.EXPECT().Address().Return(h.from)
-		h.client.EXPECT().CallContract(mock.Anything, matchRequestPegInCallMsg(t, h.from, value.AsBigInt()), (*big.Int)(nil)).
+		h.client.EXPECT().CallContract(mock.Anything, matchRequestPegInCallMsg(t, h.from, value.AsBigInt(), gasPrice.AsBigInt()), (*big.Int)(nil)).
 			Return(nil, nil).Once()
 
-		require.NoError(t, h.contract.SimulateRequestPegIn(txConfig, requestPegInTestParams()))
+		fronting, err := h.contract.RequiredPegInFronting(txConfig, requestPegInTestParams())
+		require.NoError(t, err)
+		assert.Equal(t, value, fronting)
 		h.client.AssertExpectations(t)
 		h.signer.AssertExpectations(t)
+	})
+
+	t.Run("returns the value an IncorrectFronting revert expects", func(t *testing.T) {
+		h := newRequestPegInHarness(t)
+		h.signer.EXPECT().Address().Return(h.from)
+		h.client.EXPECT().CallContract(mock.Anything, matchRequestPegInCallMsg(t, h.from, value.AsBigInt(), gasPrice.AsBigInt()), (*big.Int)(nil)).
+			Return(nil, rootstocktest.NewRskRpcError(requestPegInRevertMessage, "0x4c0c9bd9"+uint256Word(4860000000000000)+uint256Word(4880000000000000))).Once()
+
+		fronting, err := h.contract.RequiredPegInFronting(txConfig, requestPegInTestParams())
+		require.NoError(t, err)
+		assert.Equal(t, entities.NewWei(4860000000000000), fronting)
+		h.client.AssertExpectations(t)
+	})
+
+	t.Run("maps an IncorrectFronting revert whose arguments can't be decoded", func(t *testing.T) {
+		h := newRequestPegInHarness(t)
+		h.signer.EXPECT().Address().Return(h.from)
+		h.client.EXPECT().CallContract(mock.Anything, mock.Anything, (*big.Int)(nil)).
+			Return(nil, rootstocktest.NewRskRpcError(requestPegInRevertMessage, "0x4c0c9bd9")).Once()
+
+		fronting, err := h.contract.RequiredPegInFronting(txConfig, requestPegInTestParams())
+		require.ErrorIs(t, err, blockchain.IncorrectFrontingError)
+		assert.Nil(t, fronting)
+		h.client.AssertExpectations(t)
+	})
+
+	t.Run("returns a revert without data as a call error", func(t *testing.T) {
+		h := newRequestPegInHarness(t)
+		h.signer.EXPECT().Address().Return(h.from)
+		h.client.EXPECT().CallContract(mock.Anything, mock.Anything, (*big.Int)(nil)).
+			Return(nil, rootstocktest.NewRskRpcError(requestPegInRevertMessage, "0x")).Once()
+
+		fronting, err := h.contract.RequiredPegInFronting(txConfig, requestPegInTestParams())
+		require.ErrorIs(t, err, rootstock.ErrShortRevertData)
+		assert.Nil(t, fronting)
+		h.client.AssertExpectations(t)
 	})
 
 	t.Run("names a contract revert the claim has no outcome for", func(t *testing.T) {
@@ -194,7 +249,9 @@ func TestPeginContractImpl_SimulateRequestPegIn(t *testing.T) {
 		h.client.EXPECT().CallContract(mock.Anything, mock.Anything, (*big.Int)(nil)).
 			Return(nil, rootstocktest.NewRskRpcError(requestPegInRevertMessage, "0xf3a8c4ee"+revertWordPadding)).Once()
 
-		require.EqualError(t, h.contract.SimulateRequestPegIn(txConfig, requestPegInTestParams()), "request pegin reverted with: AddressNotRegistered")
+		fronting, err := h.contract.RequiredPegInFronting(txConfig, requestPegInTestParams())
+		require.EqualError(t, err, "request pegin reverted with: AddressNotRegistered")
+		assert.Nil(t, fronting)
 		h.client.AssertExpectations(t)
 	})
 
@@ -203,7 +260,9 @@ func TestPeginContractImpl_SimulateRequestPegIn(t *testing.T) {
 		h.signer.EXPECT().Address().Return(h.from)
 		h.client.EXPECT().CallContract(mock.Anything, mock.Anything, (*big.Int)(nil)).Return(nil, assert.AnError).Once()
 
-		require.ErrorIs(t, h.contract.SimulateRequestPegIn(txConfig, requestPegInTestParams()), assert.AnError)
+		fronting, err := h.contract.RequiredPegInFronting(txConfig, requestPegInTestParams())
+		require.ErrorIs(t, err, assert.AnError)
+		assert.Nil(t, fronting)
 		h.client.AssertExpectations(t)
 	})
 
@@ -212,14 +271,17 @@ func TestPeginContractImpl_SimulateRequestPegIn(t *testing.T) {
 		params := requestPegInTestParams()
 		params.RskAddress = test.AnyString
 
-		require.ErrorIs(t, h.contract.SimulateRequestPegIn(txConfig, params), blockchain.InvalidAddressError)
+		fronting, err := h.contract.RequiredPegInFronting(txConfig, params)
+		require.ErrorIs(t, err, blockchain.InvalidAddressError)
+		assert.Nil(t, fronting)
 		h.client.AssertNotCalled(t, "CallContract")
 	})
 }
 
-func TestPeginContractImpl_SimulateRequestPegIn_Reverts(t *testing.T) {
+func TestPeginContractImpl_RequiredPegInFronting_Reverts(t *testing.T) {
 	value := entities.NewWei(4880000000000000)
-	txConfig := blockchain.TransactionConfig{Value: value}
+	gasPrice := entities.NewWei(65000000)
+	txConfig := blockchain.TransactionConfig{Value: value, GasPrice: gasPrice}
 	revertCases := []struct {
 		name     string
 		data     string
@@ -230,35 +292,120 @@ func TestPeginContractImpl_SimulateRequestPegIn_Reverts(t *testing.T) {
 		{name: "DepositBelowBridgeMinimum", data: "0x4c93adb8" + revertWordPadding + revertWordPadding, expected: blockchain.DepositBelowBridgeMinimumError},
 		{name: "InsufficientConfirmations", data: "0x22c53f1f" + revertWordPadding + revertWordPadding, expected: blockchain.InsufficientConfirmationsError},
 		{name: "UnableToGetConfirmations", data: "0xd06e366a" + revertWordPadding, expected: blockchain.UnableToGetConfirmationsError},
-		{name: "IncorrectFronting", data: "0x4c0c9bd9" + revertWordPadding + revertWordPadding, expected: blockchain.IncorrectFrontingError},
+		{name: "GasFeeTooHigh", data: "0xa00b8ba3" + revertWordPadding + revertWordPadding, expected: blockchain.GasFeeTooHighError},
+		{name: "InvalidOpReturn", data: revertSelector(commitFirstBindings.PeginCommitFirstContractInvalidOpReturnErrorID()) + uint256Word(3), expected: blockchain.InvalidOpReturnError},
+		{name: "CallGasOutOfRange", data: revertSelector(commitFirstBindings.PeginCommitFirstContractCallGasOutOfRangeErrorID()) + uint256Word(600000) + uint256Word(500000), expected: blockchain.CallGasOutOfRangeError},
+		{name: "InsufficientCallGas", data: revertSelector(commitFirstBindings.PeginCommitFirstContractInsufficientCallGasErrorID()) + uint256Word(500000) + uint256Word(540000), expected: blockchain.InsufficientCallGasError},
 		{name: "EnforcedPause", data: "0xd93c0665", expected: blockchain.ContractPausedError},
 	}
 	for _, testCase := range revertCases {
 		t.Run("maps the "+testCase.name+" revert", func(t *testing.T) {
 			h := newRequestPegInHarness(t)
 			h.signer.EXPECT().Address().Return(h.from)
-			h.client.EXPECT().CallContract(mock.Anything, matchRequestPegInCallMsg(t, h.from, value.AsBigInt()), (*big.Int)(nil)).
+			h.client.EXPECT().CallContract(mock.Anything, matchRequestPegInCallMsg(t, h.from, value.AsBigInt(), gasPrice.AsBigInt()), (*big.Int)(nil)).
 				Return(nil, rootstocktest.NewRskRpcError(requestPegInRevertMessage, testCase.data)).Once()
 
-			require.ErrorIs(t, h.contract.SimulateRequestPegIn(txConfig, requestPegInTestParams()), testCase.expected)
+			fronting, err := h.contract.RequiredPegInFronting(txConfig, requestPegInTestParams())
+			require.ErrorIs(t, err, testCase.expected)
+			assert.Nil(t, fronting)
 			h.client.AssertExpectations(t)
 		})
 	}
 }
 
+func TestPeginContractImpl_RequiredPegInFronting_NamesWhyCallDataIsRejected(t *testing.T) {
+	txConfig := blockchain.TransactionConfig{Value: entities.NewWei(4880000000000000), GasPrice: entities.NewWei(65000000)}
+	invalidOpReturn := revertSelector(commitFirstBindings.PeginCommitFirstContractInvalidOpReturnErrorID())
+	cases := []struct {
+		data     string
+		expected error
+		message  string
+	}{
+		{data: invalidOpReturn + uint256Word(1), expected: blockchain.InvalidOpReturnError, message: "deposit OP_RETURN is not a valid contract call: BadPush"},
+		{data: invalidOpReturn + uint256Word(2), expected: blockchain.InvalidOpReturnError, message: "deposit OP_RETURN is not a valid contract call: TooShort"},
+		{data: invalidOpReturn + uint256Word(3), expected: blockchain.InvalidOpReturnError, message: "deposit OP_RETURN is not a valid contract call: WrongMagic"},
+		{data: invalidOpReturn + uint256Word(4), expected: blockchain.InvalidOpReturnError, message: "deposit OP_RETURN is not a valid contract call: WrongVersion"},
+		{data: invalidOpReturn + uint256Word(5), expected: blockchain.InvalidOpReturnError, message: "deposit OP_RETURN is not a valid contract call: ZeroDestination"},
+		{data: invalidOpReturn + uint256Word(9), expected: blockchain.InvalidOpReturnError, message: "deposit OP_RETURN is not a valid contract call: fault 9"},
+		{data: invalidOpReturn, expected: blockchain.InvalidOpReturnError, message: "deposit OP_RETURN is not a valid contract call"},
+		{
+			data:     revertSelector(commitFirstBindings.PeginCommitFirstContractCallGasOutOfRangeErrorID()) + uint256Word(600000) + uint256Word(500000),
+			expected: blockchain.CallGasOutOfRangeError,
+			message:  "deposit contract call gas out of range: 600000 requested, 500000 allowed",
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.message, func(t *testing.T) {
+			h := newRequestPegInHarness(t)
+			h.signer.EXPECT().Address().Return(h.from)
+			h.client.EXPECT().CallContract(mock.Anything, mock.Anything, (*big.Int)(nil)).
+				Return(nil, rootstocktest.NewRskRpcError(requestPegInRevertMessage, testCase.data)).Once()
+
+			fronting, err := h.contract.RequiredPegInFronting(txConfig, requestPegInTestParams())
+			require.ErrorIs(t, err, testCase.expected)
+			require.EqualError(t, err, testCase.message)
+			assert.Nil(t, fronting)
+			h.client.AssertExpectations(t)
+		})
+	}
+}
+
+// nolint:funlen
 func TestPeginContractImpl_EstimateRequestPegInGas(t *testing.T) {
 	value := entities.NewWei(4880000000000000)
-	txConfig := blockchain.TransactionConfig{Value: value}
+	gasPrice := entities.NewWei(65000000)
+	txConfig := blockchain.TransactionConfig{Value: value, GasPrice: gasPrice}
 
-	t.Run("returns the node estimate plus a 20% buffer", func(t *testing.T) {
+	t.Run("returns the node estimate at the given gas price plus a 20% buffer when the call fits in it", func(t *testing.T) {
 		h := newRequestPegInHarness(t)
 		h.signer.EXPECT().Address().Return(h.from)
-		h.client.EXPECT().EstimateGas(mock.Anything, matchRequestPegInCallMsg(t, h.from, value.AsBigInt())).
+		h.client.EXPECT().EstimateGas(mock.Anything, matchRequestPegInCallMsg(t, h.from, value.AsBigInt(), gasPrice.AsBigInt())).
 			Return(uint64(250000), nil).Once()
+		h.client.EXPECT().CallContract(mock.Anything, matchRequestPegInCallMsgWithGas(t, h.from, value.AsBigInt(), gasPrice.AsBigInt(), 300000), (*big.Int)(nil)).
+			Return(nil, nil).Once()
 
 		gas, err := h.contract.EstimateRequestPegInGas(txConfig, requestPegInTestParams())
 		require.NoError(t, err)
 		assert.Equal(t, uint64(300000), gas)
+		h.client.AssertExpectations(t)
+	})
+
+	t.Run("adds the missing call gas to the simulated limit, then the 20% buffer", func(t *testing.T) {
+		h := newRequestPegInHarness(t)
+		h.signer.EXPECT().Address().Return(h.from)
+		h.client.EXPECT().EstimateGas(mock.Anything, mock.Anything).Return(uint64(250000), nil).Once()
+		h.client.EXPECT().CallContract(mock.Anything, matchRequestPegInCallMsgWithGas(t, h.from, value.AsBigInt(), gasPrice.AsBigInt(), 300000), (*big.Int)(nil)).
+			Return(nil, rootstocktest.NewRskRpcError(requestPegInRevertMessage,
+				revertSelector(commitFirstBindings.PeginCommitFirstContractInsufficientCallGasErrorID())+uint256Word(500000)+uint256Word(540000))).Once()
+
+		gas, err := h.contract.EstimateRequestPegInGas(txConfig, requestPegInTestParams())
+		require.NoError(t, err)
+		assert.Equal(t, uint64(408000), gas)
+		h.client.AssertExpectations(t)
+	})
+
+	t.Run("maps a revert of the call at the estimated limit", func(t *testing.T) {
+		h := newRequestPegInHarness(t)
+		h.signer.EXPECT().Address().Return(h.from)
+		h.client.EXPECT().EstimateGas(mock.Anything, mock.Anything).Return(uint64(250000), nil).Once()
+		h.client.EXPECT().CallContract(mock.Anything, mock.Anything, (*big.Int)(nil)).
+			Return(nil, rootstocktest.NewRskRpcError(requestPegInRevertMessage, "0x61ef2833"+revertWordPadding)).Once()
+
+		gas, err := h.contract.EstimateRequestPegInGas(txConfig, requestPegInTestParams())
+		require.ErrorIs(t, err, blockchain.PegInAlreadyProcessedError)
+		assert.Zero(t, gas)
+		h.client.AssertExpectations(t)
+	})
+
+	t.Run("returns the error of the call at the estimated limit", func(t *testing.T) {
+		h := newRequestPegInHarness(t)
+		h.signer.EXPECT().Address().Return(h.from)
+		h.client.EXPECT().EstimateGas(mock.Anything, mock.Anything).Return(uint64(250000), nil).Once()
+		h.client.EXPECT().CallContract(mock.Anything, mock.Anything, (*big.Int)(nil)).Return(nil, assert.AnError).Once()
+
+		gas, err := h.contract.EstimateRequestPegInGas(txConfig, requestPegInTestParams())
+		require.ErrorIs(t, err, assert.AnError)
+		assert.Zero(t, gas)
 		h.client.AssertExpectations(t)
 	})
 
@@ -271,18 +418,21 @@ func TestPeginContractImpl_EstimateRequestPegInGas(t *testing.T) {
 		require.ErrorIs(t, err, assert.AnError)
 		assert.Zero(t, gas)
 		h.client.AssertExpectations(t)
+		h.client.AssertNotCalled(t, "CallContract", mock.Anything, mock.Anything, mock.Anything)
 	})
 
-	t.Run("maps a revert without asking the node again", func(t *testing.T) {
+	t.Run("names the rejected call data of an estimate revert", func(t *testing.T) {
 		h := newRequestPegInHarness(t)
 		h.signer.EXPECT().Address().Return(h.from)
 		h.client.EXPECT().EstimateGas(mock.Anything, mock.Anything).
-			Return(uint64(0), rootstocktest.NewRskRpcError(requestPegInRevertMessage, "0x61ef2833"+revertWordPadding)).Once()
+			Return(uint64(0), rootstocktest.NewRskRpcError(requestPegInRevertMessage,
+				revertSelector(commitFirstBindings.PeginCommitFirstContractInvalidOpReturnErrorID())+uint256Word(3))).Once()
 
 		gas, err := h.contract.EstimateRequestPegInGas(txConfig, requestPegInTestParams())
-		require.ErrorIs(t, err, blockchain.PegInAlreadyProcessedError)
+		require.EqualError(t, err, "deposit OP_RETURN is not a valid contract call: WrongMagic")
 		assert.Zero(t, gas)
 		h.client.AssertNumberOfCalls(t, "EstimateGas", 1)
+		h.client.AssertNotCalled(t, "CallContract", mock.Anything, mock.Anything, mock.Anything)
 	})
 
 	t.Run("rejects an invalid rsk address without calling the node", func(t *testing.T) {
@@ -401,12 +551,12 @@ func TestPeginContractImpl_RequestPegIn(t *testing.T) {
 		h.contractMock.Transactor.AssertNumberOfCalls(t, "SendTransaction", 1)
 	})
 
-	t.Run("decodes the revert of a mined transaction at its block", func(t *testing.T) {
+	t.Run("decodes the revert of a mined transaction at its block and gas price", func(t *testing.T) {
 		h := newRequestPegInHarness(t)
 		sent := h.expectSignedSend(t, gasLimit, value.AsBigInt())
 		receipt := requestPegInTestReceipt(0)
 		h.client.EXPECT().TransactionReceipt(mock.Anything, mock.Anything).Return(receipt, nil).Once()
-		h.client.EXPECT().CallContract(mock.Anything, matchRequestPegInCallMsg(t, h.from, value.AsBigInt()), big.NewInt(123)).
+		h.client.EXPECT().CallContract(mock.Anything, matchRequestPegInCallMsg(t, h.from, value.AsBigInt(), big.NewInt(1)), big.NewInt(123)).
 			Return(nil, rootstocktest.NewRskRpcError(requestPegInRevertMessage, "0x61ef2833"+revertWordPadding)).Once()
 
 		result, err := h.contract.RequestPegIn(txConfig, requestPegInTestParams())
@@ -467,6 +617,7 @@ func TestPeginContractImpl_RequestPegIn(t *testing.T) {
 	})
 }
 
+// nolint:funlen
 func TestPeginContractImpl_PegInRequestedEvent(t *testing.T) {
 	pegInContractAddress := common.HexToAddress(test.AnyRskAddress)
 	txHash := "0x7a3c5e8f9b1d2a4c6e8f0a2b4c6d8e0f1a3b5c7d9e1f3a5b7c9d1e3f5a7b9c1d"
@@ -488,6 +639,8 @@ func TestPeginContractImpl_PegInRequestedEvent(t *testing.T) {
 			Amount:      entities.NewWei(5000000000000000),
 			NetToUser:   entities.NewWei(4880000000000000),
 			CallSuccess: true,
+			Destination: "0x5B38Da6a701c568545dCfcB03FcB875f56beddC4",
+			GasFee:      entities.NewWei(20000000000000),
 		}, result)
 	})
 
@@ -514,7 +667,7 @@ func TestPeginContractImpl_PegInRequestedEvent(t *testing.T) {
 		emptyData.Data = nil
 
 		result, err := h.contract.PegInRequestedEvent(receiptWith(emptyData))
-		require.EqualError(t, err, "PegInRequested event in transaction "+txHash+" has 0 data bytes, expected 96")
+		require.EqualError(t, err, "PegInRequested event in transaction "+txHash+" has 0 data bytes, expected 160")
 		assert.Equal(t, blockchain.PegInRequestedEvent{}, result)
 	})
 
@@ -527,4 +680,15 @@ func TestPeginContractImpl_PegInRequestedEvent(t *testing.T) {
 		require.ErrorContains(t, err, "PegInRequested event in transaction "+txHash+": ")
 		assert.Equal(t, blockchain.PegInRequestedEvent{}, result)
 	})
+}
+
+func TestPeginContractImpl_PegInRequestedEvent_RejectsEventWithoutDestinationAndGasFee(t *testing.T) {
+	h := newRequestPegInHarness(t)
+	txHash := "0x7a3c5e8f9b1d2a4c6e8f0a2b4c6d8e0f1a3b5c7d9e1f3a5b7c9d1e3f5a7b9c1d"
+	oldEvent := pegInRequestedTransactionLog(t, common.HexToAddress(test.AnyRskAddress), pegInRequestedTestEvent())
+	oldEvent.Data = oldEvent.Data[:96]
+
+	result, err := h.contract.PegInRequestedEvent(blockchain.TransactionReceipt{TransactionHash: txHash, Logs: []blockchain.TransactionLog{oldEvent}})
+	require.EqualError(t, err, "PegInRequested event in transaction "+txHash+" has 96 data bytes, expected 160")
+	assert.Equal(t, blockchain.PegInRequestedEvent{}, result)
 }
