@@ -84,8 +84,7 @@ func (useCase *SendPegoutUseCase) runEscrowClaim(ctx context.Context, retainedQu
 	}
 	if paid {
 		retainedQuote = setPaymentResult(retainedQuote, blockchain.BitcoinTransactionResult{Hash: payment.Hash, Fee: payment.Fee}, nil)
-		useCase.publishPaymentResult(ctx, retainedQuote, pegoutQuote, nil)
-		return useCase.processSendPegoutResult(ctx, retainedQuote, nil)
+		return useCase.processSendPegoutResult(ctx, retainedQuote, pegoutQuote, nil)
 	}
 	if err = useCase.validateBalance(ctx, retainedQuote, pegoutQuote); err != nil {
 		return err
@@ -94,7 +93,7 @@ func (useCase *SendPegoutUseCase) runEscrowClaim(ctx context.Context, retainedQu
 	retainedQuote, err = useCase.performSendPegout(ctx, retainedQuote, pegoutQuote, blockchain.TransactionReceipt{
 		TransactionHash: retainedQuote.UserRskTxHash,
 	})
-	return useCase.processSendPegoutResult(ctx, retainedQuote, err)
+	return useCase.processSendPegoutResult(ctx, retainedQuote, pegoutQuote, err)
 }
 
 // The database saves the new state only after the payment is sent, so a failed save or a crash
@@ -138,17 +137,23 @@ func (useCase *SendPegoutUseCase) runLegacyDeposit(ctx context.Context, retained
 	}
 
 	retainedQuote, err = useCase.performSendPegout(ctx, retainedQuote, pegoutQuote, receipt)
-	return useCase.processSendPegoutResult(ctx, retainedQuote, err)
+	return useCase.processSendPegoutResult(ctx, retainedQuote, pegoutQuote, err)
 }
 
-func (useCase *SendPegoutUseCase) processSendPegoutResult(ctx context.Context, retainedQuote quote.RetainedPegoutQuote, err error) error {
+func (useCase *SendPegoutUseCase) processSendPegoutResult(
+	ctx context.Context,
+	retainedQuote quote.RetainedPegoutQuote,
+	pegoutQuote *quote.PegoutQuote,
+	err error,
+) error {
 	if err != nil && retainedQuote.State != quote.PegoutStateSendPegoutFailed {
 		return err
 	}
 
 	if updateError := useCase.quoteRepository.UpdateRetainedQuote(ctx, retainedQuote); updateError != nil {
-		err = errors.Join(err, updateError)
+		return usecases.WrapUseCaseErrorArgs(usecases.SendPegoutId, errors.Join(err, updateError), usecases.ErrorArg("quoteHash", retainedQuote.QuoteHash))
 	}
+	useCase.publishPaymentResult(ctx, retainedQuote, pegoutQuote, err)
 	if err != nil {
 		return usecases.WrapUseCaseErrorArgs(usecases.SendPegoutId, err, usecases.ErrorArg("quoteHash", retainedQuote.QuoteHash))
 	}
@@ -290,9 +295,7 @@ func (useCase *SendPegoutUseCase) performSendPegout(
 	}
 
 	txResult, err := useCase.btcWallet.SendWithOpReturn(pegoutQuote.DepositAddress, pegoutQuote.Value, quoteHashBytes)
-	retainedQuote = setPaymentResult(retainedQuote, txResult, err)
-	useCase.publishPaymentResult(ctx, retainedQuote, pegoutQuote, err)
-	return retainedQuote, err
+	return setPaymentResult(retainedQuote, txResult, err), err
 }
 
 func setPaymentResult(

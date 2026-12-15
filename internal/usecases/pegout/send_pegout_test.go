@@ -708,16 +708,11 @@ func TestSendPegoutUseCase_Run_UpdateError(t *testing.T) {
 		func(sendPegoutRetainedQuote *quote.RetainedPegoutQuote, quoteRepository *mocks.PegoutQuoteRepositoryMock, eventBus *mocks.EventBusMock) {
 			quoteRepository.On("GetQuote", test.AnyCtx, sendPegoutRetainedQuote.QuoteHash).Return(&sendPegoutTestQuote, nil).Once()
 			quoteRepository.EXPECT().GetRetainedQuote(mock.Anything, sendPegoutRetainedQuote.QuoteHash).Return(sendPegoutRetainedQuote, nil).Once()
-			quoteRepository.On("UpdateRetainedQuote", test.AnyCtx, mock.Anything).Return(assert.AnError).Once()
-			quoteRepository.EXPECT().GetPegoutCreationData(test.AnyCtx, sendPegoutRetainedQuote.QuoteHash).Return(quote.PegoutCreationDataZeroValue())
-			eventBus.On("Publish", mock.MatchedBy(func(event quote.PegoutBtcSentToUserEvent) bool {
-				expected := *sendPegoutRetainedQuote
-				expected.LpBtcTxHash = btcTxHash
-				expected.SendPegoutBtcFee = btcFee
-				expected.State = quote.PegoutStateSendPegoutSucceeded
-				require.NoError(t, event.Error)
-				return assert.Equal(t, sendPegoutTestQuote, event.PegoutQuote) && assert.Equal(t, expected, event.RetainedQuote) && assert.Equal(t, quote.PegoutBtcSentEventId, event.Event.Id())
-			})).Return().Once()
+			expected := *sendPegoutRetainedQuote
+			expected.LpBtcTxHash = btcTxHash
+			expected.SendPegoutBtcFee = btcFee
+			expected.State = quote.PegoutStateSendPegoutSucceeded
+			quoteRepository.On("UpdateRetainedQuote", test.AnyCtx, expected).Return(assert.AnError).Once()
 		},
 		func(sendPegoutRetainedQuote *quote.RetainedPegoutQuote, quoteRepository *mocks.PegoutQuoteRepositoryMock, eventBus *mocks.EventBusMock) {
 			sendPegoutRetainedQuote.QuoteHash = "no hex"
