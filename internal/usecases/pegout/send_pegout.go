@@ -15,6 +15,8 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
+var ConflictedPaymentError = errors.New("the payment conflicts with a mined transaction and can never confirm")
+
 type DepositParser = func(receipt blockchain.TransactionReceipt, quoteHash string, lbcAddress string) (blockchain.ParsedLog[quote.PegoutDeposit], error)
 
 type SendPegoutUseCase struct {
@@ -83,8 +85,13 @@ func (useCase *SendPegoutUseCase) runEscrowClaim(ctx context.Context, retainedQu
 		return err
 	}
 	if paid {
-		retainedQuote = setPaymentResult(retainedQuote, blockchain.BitcoinTransactionResult{Hash: payment.Hash, Fee: payment.Fee}, nil)
-		return useCase.processSendPegoutResult(ctx, retainedQuote, pegoutQuote, nil)
+		var paymentError error
+		if payment.Confirmations < 0 {
+			log.Error(LogSendPegoutConflictedPayment(retainedQuote.QuoteHash, payment.Hash))
+			paymentError = ConflictedPaymentError
+		}
+		retainedQuote = setPaymentResult(retainedQuote, blockchain.BitcoinTransactionResult{Hash: payment.Hash, Fee: payment.Fee}, paymentError)
+		return useCase.processSendPegoutResult(ctx, retainedQuote, pegoutQuote, paymentError)
 	}
 	if err = useCase.validateBalance(ctx, retainedQuote, pegoutQuote); err != nil {
 		return err
@@ -110,9 +117,6 @@ func (useCase *SendPegoutUseCase) findEarlierPayment(
 	payment, found, err = useCase.btcWallet.FindPaymentWithOpReturn(pegoutQuote.DepositAddress, pegoutQuote.Value, quoteHashBytes)
 	if err != nil {
 		return blockchain.BitcoinWalletPayment{}, false, useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, err, true)
-	}
-	if found && payment.Confirmations < 0 {
-		log.Error(LogSendPegoutConflictedPayment(retainedQuote.QuoteHash, payment.Hash))
 	}
 	return payment, found, nil
 }
