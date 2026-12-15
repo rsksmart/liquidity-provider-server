@@ -1147,9 +1147,18 @@ func TestSendPegoutUseCase_Run_EscrowEarlierPayment(t *testing.T) {
 	quoteHashBytes, err := hex.DecodeString(escrowId)
 	require.NoError(t, err)
 
-	for _, confirmations := range []int64{2, -1} {
-		t.Run(fmt.Sprintf("records the payment the wallet already sent with %d confirmations instead of paying again", confirmations), func(t *testing.T) {
-			payment := blockchain.BitcoinWalletPayment{Hash: "earlierbtctx", Fee: entities.NewWei(300), Confirmations: confirmations}
+	cases := []struct {
+		name          string
+		confirmations int64
+		expectedState quote.PegoutState
+		expectedError error
+	}{
+		{name: "records the payment the wallet already sent instead of paying again", confirmations: 2, expectedState: quote.PegoutStateSendPegoutSucceeded},
+		{name: "records a payment that can never confirm as failed instead of paying again", confirmations: -1, expectedState: quote.PegoutStateSendPegoutFailed, expectedError: pegout.ConflictedPaymentError},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			payment := blockchain.BitcoinWalletPayment{Hash: "earlierbtctx", Fee: entities.NewWei(300), Confirmations: testCase.confirmations}
 			btcWallet := new(mocks.BitcoinWalletMock)
 			btcWallet.EXPECT().FindPaymentWithOpReturn(escrowSendPegoutDestination, escrowQuote.Value, quoteHashBytes).Return(payment, true, nil).Once()
 			quoteRepository := new(mocks.PegoutQuoteRepositoryMock)
@@ -1157,18 +1166,22 @@ func TestSendPegoutUseCase_Run_EscrowEarlierPayment(t *testing.T) {
 			recorded := retained
 			recorded.LpBtcTxHash = payment.Hash
 			recorded.SendPegoutBtcFee = payment.Fee
-			recorded.State = quote.PegoutStateSendPegoutSucceeded
+			recorded.State = testCase.expectedState
 			quoteRepository.EXPECT().UpdateRetainedQuote(test.AnyCtx, recorded).Return(nil).Once()
 			eventBus := new(mocks.EventBusMock)
 			eventBus.On("Publish", mock.MatchedBy(func(event quote.PegoutBtcSentToUserEvent) bool {
-				return assert.ObjectsAreEqual(recorded, event.RetainedQuote) && event.Error == nil
+				return assert.ObjectsAreEqual(recorded, event.RetainedQuote) && errors.Is(event.Error, testCase.expectedError)
 			})).Return().Once()
 			logged := test.LogContains(t, pegout.LogSendPegoutConflictedPayment(escrowId, payment.Hash))
 
 			err := newEscrowSendPegoutUseCase(t, btcWallet, quoteRepository, eventBus, new(mocks.PegoutContractMock)).Run(context.Background(), retained)
 
-			require.NoError(t, err)
-			assert.Equal(t, confirmations < 0, logged())
+			if testCase.expectedError != nil {
+				require.ErrorIs(t, err, testCase.expectedError)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, testCase.confirmations < 0, logged())
 			btcWallet.AssertExpectations(t)
 			quoteRepository.AssertExpectations(t)
 			eventBus.AssertExpectations(t)
