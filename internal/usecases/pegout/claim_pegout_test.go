@@ -682,6 +682,29 @@ func TestClaimPegOutUseCase_NeverClaimsWhenRefundIsLikelyLate(t *testing.T) {
 	f.repo.AssertNotCalled(t, "InsertQuote", mock.Anything, mock.Anything)
 }
 
+func TestClaimPegOutUseCase_ClosedWhenClaimWindowPassedAndRefundIsLikelyLate(t *testing.T) {
+	// A skipped request stays in the claim watcher's list. If a request past its claim window were
+	// skipped for its risk, it would stay there until the user takes the refund, and cost a block
+	// read and a log line each minute. Closed removes it.
+	f := newClaimFixtures()
+	pastWindow := blockchain.BlockInfo{Number: claimRiskBlock.Number, Timestamp: claimRiskBlock.Timestamp.Add(time.Second)}
+	nearExpiry := claimEscrowQuote()
+	nearExpiry.ExpireDate = uint32(pastWindow.Timestamp.Add(30 * time.Minute).Unix())
+	nearExpiry.ExpireBlock = uint32(pastWindow.Number)
+	f.expectPreChecks()
+	f.escrow.EXPECT().GetPegOutQuote(claimRequestHash).Return(nearExpiry, nil).Once()
+	f.btcRpc.On("EncodeAddress", mock.Anything).Return(claimEncodedBtc, nil).Once()
+	f.expectRefundRiskBlock(pastWindow)
+
+	result, err := f.run()
+
+	require.NoError(t, err)
+	assert.Equal(t, pegout.ClaimOutcomeClosed, result)
+	f.escrow.AssertNotCalled(t, "EstimateClaimPegOut", mock.Anything, mock.Anything)
+	f.escrow.AssertNotCalled(t, "ClaimPegOut", mock.Anything, mock.Anything, mock.Anything)
+	f.repo.AssertNotCalled(t, "InsertQuote", mock.Anything, mock.Anything)
+}
+
 func TestClaimPegOutUseCase_RetriesWhenRskBlockCannotBeRead(t *testing.T) {
 	// Without the latest block there is no decision. Nothing is claimed or saved, and the error
 	// lets the claim watcher try again later.
