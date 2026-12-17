@@ -2,6 +2,7 @@ package pegout
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/blockchain"
 )
@@ -25,6 +26,11 @@ func LogClaimPegoutCapacitySkip(requestHash string) string {
 
 func LogClaimPegoutProfitabilitySkip(requestHash string) string {
 	return fmt.Sprintf(LogClaimPegoutPrefix+"profitability gate failed for %s", requestHash)
+}
+
+func LogClaimPegoutRefundRiskSkip(requestHash string, risk float64, deadline time.Time, limit float64) string {
+	return fmt.Sprintf(LogClaimPegoutPrefix+"refund likely too late, skipping %s: risk %g, deadline %s, limit %g",
+		requestHash, risk, deadline.UTC().Format(time.RFC3339), limit)
 }
 
 func LogClaimPegoutRestrictedSkip(requestHash string, until uint64) string {
