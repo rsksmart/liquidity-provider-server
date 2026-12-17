@@ -28,6 +28,9 @@ import (
 const (
 	blockHash          = "0x6e6f6a"
 	blockNumber uint64 = 440
+	// Same values as the refund watcher interval and the wallet's fee target in production.
+	refundWatcherInterval         = 3 * time.Minute
+	minimumEstimatedConfirmations = 2
 )
 
 var sendPegoutRetainedQuote = quote.RetainedPegoutQuote{
@@ -73,7 +76,7 @@ func TestSendPegoutUseCase_Run_Paused(t *testing.T) {
 	pegoutContract.EXPECT().PausedStatus().Return(blockchain.PauseStatus{IsPaused: true, Since: 5, Reason: "test"}, nil)
 	pegoutContract.EXPECT().GetAddress().Return("test-contract")
 	rpc := blockchain.Rpc{Rsk: rsk}
-	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash)
+	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash, refundWatcherInterval, minimumEstimatedConfirmations)
 	err := useCase.Run(context.Background(), sendPegoutRetainedQuote)
 	require.ErrorIs(t, err, blockchain.ContractPausedError)
 }
@@ -157,7 +160,7 @@ func TestSendPegoutUseCase_Run_InternalTransaction(t *testing.T) {
 	pegoutContract.EXPECT().PausedStatus().Return(blockchain.PauseStatus{IsPaused: false}, nil)
 	pegoutContract.EXPECT().IsPegOutQuoteCompleted(sendPegoutRetainedQuote.QuoteHash).Return(false, nil).Once()
 	pegoutContract.On("ValidatePegout", sendPegoutRetainedQuote.QuoteHash, unfundedTx).Return(nil).Once()
-	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash)
+	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash, refundWatcherInterval, minimumEstimatedConfirmations)
 	err = useCase.Run(context.Background(), sendPegoutRetainedQuote)
 
 	require.NoError(t, err)
@@ -229,7 +232,7 @@ func TestSendPegoutUseCase_Run(t *testing.T) {
 	pegoutContract.EXPECT().PausedStatus().Return(blockchain.PauseStatus{IsPaused: false}, nil)
 	pegoutContract.On("IsPegOutQuoteCompleted", sendPegoutRetainedQuote.QuoteHash).Return(false, nil).Once()
 	pegoutContract.On("ValidatePegout", sendPegoutRetainedQuote.QuoteHash, unfundedTx).Return(nil).Once()
-	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash)
+	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash, refundWatcherInterval, minimumEstimatedConfirmations)
 	err = useCase.Run(context.Background(), sendPegoutRetainedQuote)
 
 	require.NoError(t, err)
@@ -262,7 +265,7 @@ func TestSendPegoutUseCase_Run_ShouldNotPublishRecoverableError(t *testing.T) {
 		setup(&caseQuote, btcWallet, rsk, quoteRepository, pegoutContract)
 		rpc := blockchain.Rpc{Rsk: rsk}
 
-		useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash)
+		useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash, refundWatcherInterval, minimumEstimatedConfirmations)
 		err := useCase.Run(context.Background(), caseQuote)
 		btcWallet.AssertExpectations(t)
 		rsk.AssertExpectations(t)
@@ -421,7 +424,7 @@ func TestSendPegoutUseCase_Run_InsufficientAmount(t *testing.T) {
 	pegoutContract.EXPECT().PausedStatus().Return(blockchain.PauseStatus{IsPaused: false}, nil)
 
 	rpc := blockchain.Rpc{Rsk: rsk}
-	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash)
+	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash, refundWatcherInterval, minimumEstimatedConfirmations)
 	err = useCase.Run(context.Background(), sendPegoutRetainedQuote)
 
 	require.ErrorIs(t, err, usecases.InsufficientAmountError)
@@ -459,7 +462,7 @@ func TestSendPegoutUseCase_Run_NoConfirmations(t *testing.T) {
 	pegoutContract.EXPECT().PausedStatus().Return(blockchain.PauseStatus{IsPaused: false}, nil)
 
 	rpc := blockchain.Rpc{Rsk: rsk}
-	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash)
+	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash, refundWatcherInterval, minimumEstimatedConfirmations)
 	err := useCase.Run(context.Background(), sendPegoutRetainedQuote)
 
 	require.ErrorIs(t, err, usecases.NoEnoughConfirmationsError)
@@ -513,7 +516,7 @@ func TestSendPegoutUseCase_Run_ExpiredQuote(t *testing.T) {
 	pegoutContract.EXPECT().PausedStatus().Return(blockchain.PauseStatus{IsPaused: false}, nil)
 
 	rpc := blockchain.Rpc{Rsk: rsk}
-	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash)
+	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash, refundWatcherInterval, minimumEstimatedConfirmations)
 	err := useCase.Run(context.Background(), sendPegoutRetainedQuote)
 
 	require.ErrorIs(t, err, usecases.ExpiredQuoteError)
@@ -559,7 +562,7 @@ func TestSendPegoutUseCase_Run_NoLiquidity(t *testing.T) {
 	pegoutContract.EXPECT().PausedStatus().Return(blockchain.PauseStatus{IsPaused: false}, nil)
 
 	rpc := blockchain.Rpc{Rsk: rsk}
-	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash)
+	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash, refundWatcherInterval, minimumEstimatedConfirmations)
 	err := useCase.Run(context.Background(), sendPegoutRetainedQuote)
 
 	require.ErrorIs(t, err, usecases.NoLiquidityError)
@@ -592,7 +595,7 @@ func TestSendPegoutUseCase_Run_QuoteNotFound(t *testing.T) {
 	pegoutContract.EXPECT().PausedStatus().Return(blockchain.PauseStatus{IsPaused: false}, nil)
 
 	rpc := blockchain.Rpc{Rsk: rsk}
-	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash)
+	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash, refundWatcherInterval, minimumEstimatedConfirmations)
 	err := useCase.Run(context.Background(), sendPegoutRetainedQuote)
 
 	require.ErrorIs(t, err, usecases.QuoteNotFoundError)
@@ -662,7 +665,7 @@ func TestSendPegoutUseCase_Run_BtcTxFail(t *testing.T) {
 	pegoutContract.On("ValidatePegout", sendPegoutRetainedQuote.QuoteHash, unfundedTx).Return(nil).Once()
 
 	rpc := blockchain.Rpc{Rsk: rsk}
-	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash)
+	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash, refundWatcherInterval, minimumEstimatedConfirmations)
 	err = useCase.Run(context.Background(), sendPegoutRetainedQuote)
 	require.Error(t, err)
 	btcWallet.AssertExpectations(t)
@@ -733,7 +736,7 @@ func TestSendPegoutUseCase_Run_UpdateError(t *testing.T) {
 		eventBus := new(mocks.EventBusMock)
 		setup(&caseQuote, quoteRepository, eventBus)
 		rpc := blockchain.Rpc{Rsk: rsk}
-		useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash)
+		useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash, refundWatcherInterval, minimumEstimatedConfirmations)
 		err = useCase.Run(context.Background(), caseQuote)
 		quoteRepository.AssertExpectations(t)
 		require.Error(t, err)
@@ -788,7 +791,7 @@ func TestSendPegoutUseCase_Run_QuoteAlreadyCompleted(t *testing.T) {
 	pegoutContract.On("IsPegOutQuoteCompleted", sendPegoutRetainedQuote.QuoteHash).Return(true, nil).Once()
 
 	rpc := blockchain.Rpc{Rsk: rsk}
-	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash)
+	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash, refundWatcherInterval, minimumEstimatedConfirmations)
 	err := useCase.Run(context.Background(), sendPegoutRetainedQuote)
 
 	require.ErrorContains(t, err, errorMsg)
@@ -856,7 +859,7 @@ func TestSendPegoutUseCase_Run_ValidationFailure(t *testing.T) {
 	// Mock validation failure - simulate a parsed contract revert
 	pegoutContract.On("ValidatePegout", sendPegoutRetainedQuote.QuoteHash, unfundedTx).Return(errors.New("validatePegout reverted with: InvalidDestination")).Once()
 
-	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash)
+	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash, refundWatcherInterval, minimumEstimatedConfirmations)
 	err = useCase.Run(context.Background(), sendPegoutRetainedQuote)
 
 	require.Error(t, err)
@@ -922,7 +925,7 @@ func TestSendPegoutUseCase_Run_UnfundedTxCreationError(t *testing.T) {
 	pegoutContract.EXPECT().PausedStatus().Return(blockchain.PauseStatus{IsPaused: false}, nil)
 	pegoutContract.EXPECT().IsPegOutQuoteCompleted(sendPegoutRetainedQuote.QuoteHash).Return(false, nil).Once()
 
-	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash)
+	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash, refundWatcherInterval, minimumEstimatedConfirmations)
 	err = useCase.Run(context.Background(), sendPegoutRetainedQuote)
 
 	require.Error(t, err)
@@ -960,7 +963,7 @@ func TestSendPegoutUseCase_Run_QuoteStateRaceCondition(t *testing.T) {
 		Value:             entities.NewWei(8500),
 	}
 	receipt = test.AddDepositLogFromQuote(t, receipt, sendPegoutTestQuote, sendPegoutRetainedQuote)
-	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepo, rpc, eventBus, contracts, walletMutex, rootstock.ParseDepositEventByQuoteHash)
+	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepo, rpc, eventBus, contracts, walletMutex, rootstock.ParseDepositEventByQuoteHash, refundWatcherInterval, minimumEstimatedConfirmations)
 
 	rskRpcMock.EXPECT().GetHeight(mock.Anything).Return(uint64(100), nil)
 	rskRpcMock.EXPECT().GetTransactionReceipt(mock.Anything, sendPegoutRetainedQuote.UserRskTxHash).Return(*receipt, nil)
@@ -1089,7 +1092,7 @@ func TestSendPegoutUseCase_Run_MultipleDepositsInOneTx(t *testing.T) {
 	pegoutContract.EXPECT().PausedStatus().Return(blockchain.PauseStatus{IsPaused: false}, nil)
 	pegoutContract.On("IsPegOutQuoteCompleted", sendPegoutRetainedQuote.QuoteHash).Return(false, nil).Once()
 	pegoutContract.On("ValidatePegout", sendPegoutRetainedQuote.QuoteHash, unfundedTx).Return(nil).Once()
-	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash)
+	useCase := pegout.NewSendPegoutUseCase(btcWallet, quoteRepository, rpc, eventBus, blockchain.RskContracts{PegOut: pegoutContract}, mutex, rootstock.ParseDepositEventByQuoteHash, refundWatcherInterval, minimumEstimatedConfirmations)
 	err = useCase.Run(context.Background(), sendPegoutRetainedQuote)
 
 	require.NoError(t, err)
@@ -1132,13 +1135,17 @@ func TestSendPegoutUseCase_Step8_OpReturnCarriesEscrowId(t *testing.T) {
 	pegoutContract := new(mocks.PegoutContractMock)
 	pegoutContract.On("ValidatePegout", escrowId, unfundedTx).Return(nil).Once()
 
-	err = newEscrowSendPegoutUseCase(t, btcWallet, quoteRepository, eventBus, pegoutContract).Run(context.Background(), retained)
+	rsk := new(mocks.RootstockRpcServerMock)
+	rsk.On("GetBlockByNumber", mock.Anything, (*big.Int)(nil)).Return(escrowSendLatestBlock(), nil).Once()
+
+	err = newEscrowSendPegoutUseCase(t, btcWallet, quoteRepository, eventBus, pegoutContract, rsk).Run(context.Background(), retained)
 	require.NoError(t, err)
 
 	btcWallet.AssertCalled(t, "SendWithOpReturn", encodedDest, escrowQuote.Value, quoteHashBytes)
 	btcWallet.AssertCalled(t, "CreateUnfundedTransactionWithOpReturn", encodedDest, escrowQuote.Value, quoteHashBytes)
 	btcWallet.AssertExpectations(t)
 	quoteRepository.AssertExpectations(t)
+	rsk.AssertExpectations(t)
 }
 
 func TestSendPegoutUseCase_Run_EscrowEarlierPayment(t *testing.T) {
@@ -1174,7 +1181,7 @@ func TestSendPegoutUseCase_Run_EscrowEarlierPayment(t *testing.T) {
 			})).Return().Once()
 			logged := test.LogContains(t, pegout.LogSendPegoutConflictedPayment(escrowId, payment.Hash))
 
-			err := newEscrowSendPegoutUseCase(t, btcWallet, quoteRepository, eventBus, new(mocks.PegoutContractMock)).Run(context.Background(), retained)
+			err := newEscrowSendPegoutUseCase(t, btcWallet, quoteRepository, eventBus, new(mocks.PegoutContractMock), new(mocks.RootstockRpcServerMock)).Run(context.Background(), retained)
 
 			if testCase.expectedError != nil {
 				require.ErrorIs(t, err, testCase.expectedError)
@@ -1192,7 +1199,7 @@ func TestSendPegoutUseCase_Run_EscrowEarlierPayment(t *testing.T) {
 		btcWallet := new(mocks.BitcoinWalletMock)
 		btcWallet.EXPECT().FindPaymentWithOpReturn(escrowSendPegoutDestination, escrowQuote.Value, quoteHashBytes).Return(blockchain.BitcoinWalletPayment{}, false, assert.AnError).Once()
 
-		err := newEscrowSendPegoutUseCase(t, btcWallet, new(mocks.PegoutQuoteRepositoryMock), new(mocks.EventBusMock), new(mocks.PegoutContractMock)).Run(context.Background(), retained)
+		err := newEscrowSendPegoutUseCase(t, btcWallet, new(mocks.PegoutQuoteRepositoryMock), new(mocks.EventBusMock), new(mocks.PegoutContractMock), new(mocks.RootstockRpcServerMock)).Run(context.Background(), retained)
 
 		require.ErrorIs(t, err, assert.AnError)
 		require.NotErrorIs(t, err, usecases.NonRecoverableError)
@@ -1203,7 +1210,7 @@ func TestSendPegoutUseCase_Run_EscrowEarlierPayment(t *testing.T) {
 const escrowSendPegoutDestination = "bcrt1qescrowdest"
 
 // escrowSendPegoutQuotes returns a retained quote that the LP claimed in the escrow, and the quote the escrow
-// stores for it.
+// stores for it. The quote's deadlines are far from escrowSendLatestBlock, so the refund risk is acceptable.
 func escrowSendPegoutQuotes() (retained quote.RetainedPegoutQuote, escrowQuote quote.PegoutQuote) {
 	retained = sendPegoutRetainedQuote
 	retained.State = quote.PegoutStateClaimed
@@ -1211,18 +1218,22 @@ func escrowSendPegoutQuotes() (retained quote.RetainedPegoutQuote, escrowQuote q
 	escrowQuote.DepositAddress = "ddeeff00112233445566778899aabbccddeeff00"
 	escrowQuote.BtcRefundAddress = ""
 	escrowQuote.LpBtcAddress = ""
+	escrowQuote.TransferConfirmations = 2
+	escrowQuote.ExpireDate = uint32(escrowSendLatestBlock().Timestamp.Add(24 * time.Hour).Unix())
+	escrowQuote.ExpireBlock = uint32(escrowSendLatestBlock().Number) + 3_000
 	return retained, escrowQuote
 }
 
 // newEscrowSendPegoutUseCase builds a use case that is not paused, reads the claimed quote from the escrow and
 // finds it unchanged in the database. The test sets up the wallet, the rest of the repository, the event bus
-// and any other call to the peg-out contract.
+// any other call to the peg-out contract, and the RSK node.
 func newEscrowSendPegoutUseCase(
 	t *testing.T,
 	btcWallet *mocks.BitcoinWalletMock,
 	quoteRepository *mocks.PegoutQuoteRepositoryMock,
 	eventBus *mocks.EventBusMock,
 	pegoutContract *mocks.PegoutContractMock,
+	rsk *mocks.RootstockRpcServerMock,
 ) *pegout.SendPegoutUseCase {
 	retained, escrowQuote := escrowSendPegoutQuotes()
 	escrow := mocks.NewPegOutEscrowContractMock(t)
@@ -1238,10 +1249,161 @@ func newEscrowSendPegoutUseCase(
 	return pegout.NewSendPegoutUseCase(
 		btcWallet,
 		quoteRepository,
-		blockchain.Rpc{Btc: btcRpc},
+		blockchain.Rpc{Btc: btcRpc, Rsk: rsk},
 		eventBus,
 		blockchain.RskContracts{PegOut: pegoutContract, PegOutEscrow: escrow},
 		mutex,
 		rootstock.ParseDepositEventByQuoteHash,
+		refundWatcherInterval,
+		minimumEstimatedConfirmations,
 	)
+}
+
+func escrowSendLatestBlock() blockchain.BlockInfo {
+	return blockchain.BlockInfo{Number: 1_000, Timestamp: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
+}
+
+// escrowSendRiskFixture holds the mocks for sending a claimed escrowed quote. It sets the calls
+// that happen before the refund risk check; each test adds the calls that follow it.
+type escrowSendRiskFixture struct {
+	retained        quote.RetainedPegoutQuote
+	rsk             *mocks.RootstockRpcServerMock
+	quoteRepository *mocks.PegoutQuoteRepositoryMock
+	eventBus        *mocks.EventBusMock
+	btcWallet       *mocks.BitcoinWalletMock
+	pegoutContract  *mocks.PegoutContractMock
+	escrow          *mocks.PegOutEscrowContractMock
+	btcRpc          *mocks.BtcRpcMock
+	mutex           *mocks.MutexMock
+	lockCall        *mock.Call
+}
+
+func newEscrowSendRiskFixture(escrowQuote quote.PegoutQuote) *escrowSendRiskFixture {
+	retained, _ := escrowSendPegoutQuotes()
+	f := &escrowSendRiskFixture{
+		retained:        retained,
+		rsk:             new(mocks.RootstockRpcServerMock),
+		quoteRepository: new(mocks.PegoutQuoteRepositoryMock),
+		eventBus:        new(mocks.EventBusMock),
+		btcWallet:       new(mocks.BitcoinWalletMock),
+		pegoutContract:  new(mocks.PegoutContractMock),
+		escrow:          new(mocks.PegOutEscrowContractMock),
+		btcRpc:          new(mocks.BtcRpcMock),
+		mutex:           new(mocks.MutexMock),
+	}
+	f.escrow.EXPECT().GetPegOutQuote(retained.QuoteHash).Return(escrowQuote, nil).Once()
+	f.escrow.EXPECT().GetPegOutState(retained.QuoteHash).Return(blockchain.EscrowedPegOutStateClaimed, nil).Once()
+	f.btcRpc.On("EncodeAddress", mock.Anything).Return(escrowSendPegoutDestination, nil).Once()
+	f.quoteRepository.EXPECT().GetRetainedQuote(mock.Anything, retained.QuoteHash).Return(&retained, nil).Once()
+	f.lockCall = f.mutex.On("Lock").Return().Once()
+	f.mutex.On("Unlock").Return().Once()
+	f.pegoutContract.EXPECT().PausedStatus().Return(blockchain.PauseStatus{IsPaused: false}, nil)
+	f.btcWallet.EXPECT().FindPaymentWithOpReturn(escrowSendPegoutDestination, escrowQuote.Value, mock.Anything).Return(blockchain.BitcoinWalletPayment{}, false, nil).Once()
+	return f
+}
+
+func (f *escrowSendRiskFixture) useCase() *pegout.SendPegoutUseCase {
+	return pegout.NewSendPegoutUseCase(
+		f.btcWallet,
+		f.quoteRepository,
+		blockchain.Rpc{Btc: f.btcRpc, Rsk: f.rsk},
+		f.eventBus,
+		blockchain.RskContracts{PegOut: f.pegoutContract, PegOutEscrow: f.escrow},
+		f.mutex,
+		rootstock.ParseDepositEventByQuoteHash,
+		refundWatcherInterval,
+		minimumEstimatedConfirmations,
+	)
+}
+
+func (f *escrowSendRiskFixture) assertExpectations(t *testing.T) {
+	f.rsk.AssertExpectations(t)
+	f.quoteRepository.AssertExpectations(t)
+	f.eventBus.AssertExpectations(t)
+	f.btcWallet.AssertExpectations(t)
+	f.pegoutContract.AssertExpectations(t)
+	f.escrow.AssertExpectations(t)
+	f.mutex.AssertExpectations(t)
+}
+
+func TestSendPegoutUseCase_Run_SendsWhenRefundIsLikelyOnTime(t *testing.T) {
+	// Normal peg-outs must still be paid right after the claim. The risk check must also run while
+	// the wallet is locked: a check done earlier could be stale by the time the BTC is sent.
+	_, escrowQuote := escrowSendPegoutQuotes()
+	f := newEscrowSendRiskFixture(escrowQuote)
+	quoteHashBytes, err := hex.DecodeString(f.retained.QuoteHash)
+	require.NoError(t, err)
+	unfundedTx := []byte{0x0a, 0x0b}
+	btcTxHash := "0xescrowbtctx"
+	btcFee := entities.NewWei(100)
+
+	blockReadCall := f.rsk.On("GetBlockByNumber", mock.Anything, (*big.Int)(nil)).Return(escrowSendLatestBlock(), nil).Once()
+	f.btcWallet.On("GetBalance").Return(entities.NewWei(100_000), nil).Once()
+	f.btcWallet.On("CreateUnfundedTransactionWithOpReturn", escrowSendPegoutDestination, escrowQuote.Value, quoteHashBytes).Return(unfundedTx, nil).Once()
+	f.pegoutContract.On("ValidatePegout", f.retained.QuoteHash, unfundedTx).Return(nil).Once()
+	sendCall := f.btcWallet.On("SendWithOpReturn", escrowSendPegoutDestination, escrowQuote.Value, quoteHashBytes).Return(
+		blockchain.BitcoinTransactionResult{Hash: btcTxHash, Fee: btcFee}, nil,
+	).Once()
+	f.quoteRepository.EXPECT().GetPegoutCreationData(test.AnyCtx, f.retained.QuoteHash).Return(quote.PegoutCreationDataZeroValue()).Once()
+	succeeded := f.retained
+	succeeded.LpBtcTxHash = btcTxHash
+	succeeded.SendPegoutBtcFee = btcFee
+	succeeded.State = quote.PegoutStateSendPegoutSucceeded
+	f.quoteRepository.On("UpdateRetainedQuote", test.AnyCtx, succeeded).Return(nil).Once()
+	f.eventBus.On("Publish", mock.MatchedBy(func(event quote.PegoutBtcSentToUserEvent) bool {
+		return event.RetainedQuote.State == quote.PegoutStateSendPegoutSucceeded && event.Error == nil
+	})).Return().Once()
+	// The risk check runs while the wallet is locked, right before the send.
+	mock.InOrder(f.lockCall, blockReadCall, sendCall)
+
+	err = f.useCase().Run(context.Background(), f.retained)
+
+	require.NoError(t, err)
+	f.assertExpectations(t)
+}
+
+func TestSendPegoutUseCase_Run_NeverSendsWhenRefundIsLikelyLate(t *testing.T) {
+	// Sending here would likely lose the LP the BTC. The quote must fail for good, so the watcher
+	// does not retry it, and the error must show why for the operator.
+	_, escrowQuote := escrowSendPegoutQuotes()
+	// 30 minutes and 60 RSK blocks left: 2 confirmations plus 2 blocks cannot be relied on in time.
+	escrowQuote.ExpireDate = uint32(escrowSendLatestBlock().Timestamp.Add(30 * time.Minute).Unix())
+	escrowQuote.ExpireBlock = uint32(escrowSendLatestBlock().Number) + 60
+	f := newEscrowSendRiskFixture(escrowQuote)
+
+	f.rsk.On("GetBlockByNumber", mock.Anything, (*big.Int)(nil)).Return(escrowSendLatestBlock(), nil).Once()
+	failed := f.retained
+	failed.State = quote.PegoutStateSendPegoutFailed
+	f.quoteRepository.On("UpdateRetainedQuote", test.AnyCtx, failed).Return(nil).Once()
+	f.eventBus.On("Publish", mock.MatchedBy(func(event quote.PegoutBtcSentToUserEvent) bool {
+		return event.RetainedQuote.State == quote.PegoutStateSendPegoutFailed &&
+			errors.Is(event.Error, usecases.PegoutTooCloseToExpiryError)
+	})).Return().Once()
+
+	err := f.useCase().Run(context.Background(), f.retained)
+
+	require.ErrorIs(t, err, usecases.PegoutTooCloseToExpiryError)
+	require.ErrorIs(t, err, usecases.NonRecoverableError)
+	assert.Contains(t, err.Error(), f.retained.QuoteHash)
+	assert.Regexp(t, `risk [0-9.e-]+, deadline 2026-01-01T12:30:00Z, limit 0\.001`, err.Error())
+	f.btcWallet.AssertNotCalled(t, "GetBalance")
+	f.btcWallet.AssertNotCalled(t, "SendWithOpReturn", mock.Anything, mock.Anything, mock.Anything)
+	f.assertExpectations(t)
+}
+
+func TestSendPegoutUseCase_Run_RetriesWhenRskBlockCannotBeRead(t *testing.T) {
+	// Without the latest block there is no decision. A node hiccup must not fail the peg-out for
+	// good: nothing is saved or sent, and the watcher tries again on the next block.
+	_, escrowQuote := escrowSendPegoutQuotes()
+	f := newEscrowSendRiskFixture(escrowQuote)
+	f.rsk.On("GetBlockByNumber", mock.Anything, (*big.Int)(nil)).Return(blockchain.BlockInfo{}, assert.AnError).Once()
+
+	err := f.useCase().Run(context.Background(), f.retained)
+
+	require.ErrorIs(t, err, assert.AnError)
+	require.NotErrorIs(t, err, usecases.NonRecoverableError)
+	f.quoteRepository.AssertNotCalled(t, "UpdateRetainedQuote", mock.Anything, mock.Anything)
+	f.eventBus.AssertNotCalled(t, "Publish", mock.Anything)
+	f.btcWallet.AssertNotCalled(t, "SendWithOpReturn", mock.Anything, mock.Anything, mock.Anything)
+	f.assertExpectations(t)
 }

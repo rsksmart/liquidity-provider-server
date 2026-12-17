@@ -395,10 +395,14 @@ func (wallet *DerivativeWallet) Unlock() error {
 	return errors.New("derivative wallet does not support unlocking as it is a watch-only wallet")
 }
 
+// MinimumEstimatedConfirmations is the slowest confirmation target, in Bitcoin blocks, for which
+// the wallet uses the node's fee estimate without raising it. A payment sent with such a fee can
+// take one block more than the target of one block to get its first confirmation.
+const MinimumEstimatedConfirmations = 2
+
 func (wallet *DerivativeWallet) estimateFeeRate() (*float64, error) {
 	const (
 		confirmationTargetForEstimation = 1
-		minimumEstimatedConfirmations   = 2
 		extraFeeMultiplier              = 0.1
 		estimationMaxDecimals           = 8
 	)
@@ -409,7 +413,7 @@ func (wallet *DerivativeWallet) estimateFeeRate() (*float64, error) {
 		return nil, errors.New(estimationResult.Errors[0])
 	}
 	// add 10% to the fee rate if result still over the target for the estimation
-	if estimationResult.Blocks > confirmationTargetForEstimation && estimationResult.Blocks != minimumEstimatedConfirmations {
+	if estimationResult.Blocks > confirmationTargetForEstimation && estimationResult.Blocks != MinimumEstimatedConfirmations {
 		return btcjson.Float64(utils.RoundToNDecimals(*estimationResult.FeeRate+*estimationResult.FeeRate*extraFeeMultiplier, estimationMaxDecimals)), nil
 	}
 	return btcjson.Float64(utils.RoundToNDecimals(*estimationResult.FeeRate, estimationMaxDecimals)), nil

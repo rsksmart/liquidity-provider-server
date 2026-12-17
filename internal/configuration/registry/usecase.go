@@ -7,7 +7,9 @@ import (
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/utils"
 
 	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/rsksmart/liquidity-provider-server/internal/adapters/dataproviders/bitcoin"
 	"github.com/rsksmart/liquidity-provider-server/internal/adapters/dataproviders/rootstock"
+	entrypointsWatcher "github.com/rsksmart/liquidity-provider-server/internal/adapters/entrypoints/watcher"
 	"github.com/rsksmart/liquidity-provider-server/internal/configuration/environment"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities"
 	"github.com/rsksmart/liquidity-provider-server/internal/usecases"
@@ -218,6 +220,8 @@ func NewUseCaseRegistry(
 			rskRegistry.Contracts,
 			mutexes.BtcWalletMutex(),
 			rootstock.ParseDepositEventByQuoteHash,
+			entrypointsWatcher.PegoutBtcTransferWatcherInterval,
+			bitcoin.MinimumEstimatedConfirmations,
 		),
 		claimPegOutUseCase: pegout.NewClaimPegOutUseCase(
 			rskRegistry.Contracts,
