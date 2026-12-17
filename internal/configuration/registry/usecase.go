@@ -230,6 +230,8 @@ func NewUseCaseRegistry(
 			databaseRegistry.PegoutRepository,
 			messaging.EventBus,
 			mutexes.RskWalletMutex(),
+			entrypointsWatcher.PegoutBtcTransferWatcherInterval,
+			bitcoin.MinimumEstimatedConfirmations,
 		),
 		getUserDepositsUseCase: pegout.NewGetUserDepositsUseCase(databaseRegistry.PegoutRepository),
 		liquidityCheckUseCase: liquidity_provider.NewCheckLiquidityUseCase(
