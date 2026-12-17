@@ -99,6 +99,7 @@ func newClaimFixtures() *claimFixtures {
 		f.repo,
 		f.eventBus,
 		&sync.Mutex{},
+		sendWatcherInterval,
 		refundWatcherInterval,
 		minimumEstimatedConfirmations,
 	)
@@ -219,7 +220,7 @@ func (f *claimFixtures) expectBlockTime(timestamp int64, err error) {
 }
 
 func TestClaimPegOutUseCase_NoEscrow(t *testing.T) {
-	useCase := pegout.NewClaimPegOutUseCase(blockchain.RskContracts{}, blockchain.Rpc{}, nil, nil, nil, nil, &sync.Mutex{}, refundWatcherInterval, minimumEstimatedConfirmations)
+	useCase := pegout.NewClaimPegOutUseCase(blockchain.RskContracts{}, blockchain.Rpc{}, nil, nil, nil, nil, &sync.Mutex{}, sendWatcherInterval, refundWatcherInterval, minimumEstimatedConfirmations)
 	result, err := useCase.Run(context.Background(), blockchain.PegOutRequested{RequestHash: claimRequestHash})
 	require.NoError(t, err)
 	assert.Equal(t, pegout.ClaimOutcomeSkipped, result)
@@ -660,9 +661,11 @@ func TestClaimPegOutUseCase_NeverClaimsWhenRefundIsLikelyLate(t *testing.T) {
 	// the log tells the operator why.
 	f := newClaimFixtures()
 	nearExpiry := claimEscrowQuote()
-	// 30 minutes and 60 RSK blocks left; 1 confirmation needs about 116 minutes.
-	nearExpiry.ExpireDate = uint32(claimRiskBlock.Timestamp.Add(30 * time.Minute).Unix())
-	nearExpiry.ExpireBlock = uint32(claimRiskBlock.Number) + 60
+	// 116 minutes is the least time an immediate send needs for 1 confirmation. The claim must also
+	// leave time for the claim to be mined and for the send watcher tick, so it skips. The block
+	// deadline has passed, so only the time deadline counts.
+	nearExpiry.ExpireDate = uint32(claimRiskBlock.Timestamp.Add(116 * time.Minute).Unix())
+	nearExpiry.ExpireBlock = uint32(claimRiskBlock.Number)
 	f.expectPreChecks()
 	f.escrow.EXPECT().GetPegOutQuote(claimRequestHash).Return(nearExpiry, nil).Once()
 	f.btcRpc.On("EncodeAddress", mock.Anything).Return(claimEncodedBtc, nil).Once()

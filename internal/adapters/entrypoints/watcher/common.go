@@ -10,7 +10,7 @@ import (
 // Watchers intervals
 const (
 	quoteCleanInterval                  = 10 * time.Minute
-	pegoutDepositWatcherInterval        = 1 * time.Minute
+	PegoutDepositWatcherInterval        = 1 * time.Minute
 	pegoutEscrowWatcherInterval         = 1 * time.Minute
 	PegoutBtcTransferWatcherInterval    = 3 * time.Minute
 	pegoutBridgeWatcherInterval         = 5 * time.Minute
