@@ -9,7 +9,6 @@ import (
 
 	"github.com/rsksmart/liquidity-provider-server/internal/entities"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/blockchain"
-	"github.com/rsksmart/liquidity-provider-server/internal/entities/liquidity_provider"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/quote"
 	"github.com/rsksmart/liquidity-provider-server/internal/usecases"
 	"github.com/rsksmart/liquidity-provider-server/internal/usecases/pegout"
@@ -77,16 +76,6 @@ var btcTxInfoMock = blockchain.BitcoinTransactionInformation{
 	Outputs:       map[string][]*entities.Wei{test.AnyAddress: {entities.NewWei(1000)}},
 }
 
-func refundTestLp() *mocks.ProviderMock {
-	lp := new(mocks.ProviderMock)
-	lp.On("GeneralConfiguration", mock.Anything).Return(liquidity_provider.GeneralConfiguration{
-		BtcConfirmations: liquidity_provider.ConfirmationsPerAmount{
-			"1000": 10,
-		},
-	})
-	return lp
-}
-
 var btcRawTxMock = []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32}
 
 func TestRefundPegoutUseCase_Run_Paused(t *testing.T) {
@@ -100,8 +89,8 @@ func TestRefundPegoutUseCase_Run_Paused(t *testing.T) {
 	contracts := blockchain.RskContracts{PegOut: pegoutContract, Bridge: bridge}
 	quoteRepository := new(mocks.PegoutQuoteRepositoryMock)
 	eventBus := new(mocks.EventBusMock)
-	useCase := pegout.NewRefundPegoutUseCase(quoteRepository, contracts, eventBus, rpc, refundTestLp(), mutex)
-	err := useCase.Run(context.Background(), retainedQuote)
+	useCase := pegout.NewRefundPegoutUseCase(quoteRepository, contracts, eventBus, rpc, mutex)
+	err := useCase.Run(context.Background(), retainedQuote, pegoutQuote)
 	require.ErrorIs(t, err, blockchain.ContractPausedError)
 }
 
@@ -156,8 +145,12 @@ func TestRefundPegoutUseCase_Run(t *testing.T) {
 
 	contracts := blockchain.RskContracts{PegOut: pegoutContract, Bridge: bridge}
 	rpc := blockchain.Rpc{Btc: btc}
-	useCase := pegout.NewRefundPegoutUseCase(quoteRepository, contracts, eventBus, rpc, refundTestLp(), mutex)
-	err := useCase.Run(context.Background(), retainedQuote)
+	useCase := pegout.NewRefundPegoutUseCase(quoteRepository, contracts, eventBus, rpc, mutex)
+	// The quote asks for exactly the confirmations the payment has: the refund must go ahead as
+	// soon as the contract's count is reached, not one block later.
+	quoteExactlyMet := pegoutQuote
+	quoteExactlyMet.TransferConfirmations = uint16(btcTxInfoMock.Confirmations)
+	err := useCase.Run(context.Background(), retainedQuote, quoteExactlyMet)
 	quoteRepository.AssertExpectations(t)
 	pegoutContract.AssertExpectations(t)
 	eventBus.AssertExpectations(t)
@@ -205,8 +198,8 @@ func TestRefundPegoutUseCase_Run_UpdateError(t *testing.T) {
 
 	contracts := blockchain.RskContracts{PegOut: pegoutContract}
 	rpc := blockchain.Rpc{Btc: btc}
-	useCase := pegout.NewRefundPegoutUseCase(quoteRepository, contracts, eventBus, rpc, refundTestLp(), mutex)
-	err := useCase.Run(context.Background(), retainedQuote)
+	useCase := pegout.NewRefundPegoutUseCase(quoteRepository, contracts, eventBus, rpc, mutex)
+	err := useCase.Run(context.Background(), retainedQuote, pegoutQuote)
 
 	quoteRepository.AssertExpectations(t)
 	pegoutContract.AssertExpectations(t)
@@ -256,8 +249,8 @@ func TestRefundPegoutUseCase_Run_NotPublishRecoverableError(t *testing.T) {
 		setup(quoteRepository, pegoutContract, btc)
 		contracts := blockchain.RskContracts{PegOut: pegoutContract}
 		rpc := blockchain.Rpc{Btc: btc}
-		useCase := pegout.NewRefundPegoutUseCase(quoteRepository, contracts, eventBus, rpc, refundTestLp(), mutex)
-		err := useCase.Run(context.Background(), retainedQuote)
+		useCase := pegout.NewRefundPegoutUseCase(quoteRepository, contracts, eventBus, rpc, mutex)
+		err := useCase.Run(context.Background(), retainedQuote, pegoutQuote)
 		pegoutContract.AssertExpectations(t)
 		btc.AssertExpectations(t)
 		quoteRepository.AssertExpectations(t)
@@ -310,8 +303,8 @@ func TestRefundPegoutUseCase_Run_PublishUnrecoverableError(t *testing.T) {
 			})).Return(nil).Once()
 		contracts := blockchain.RskContracts{PegOut: pegoutContract}
 		rpc := blockchain.Rpc{Btc: btc}
-		useCase := pegout.NewRefundPegoutUseCase(quoteRepository, contracts, eventBus, rpc, refundTestLp(), mutex)
-		err := useCase.Run(context.Background(), caseQuote)
+		useCase := pegout.NewRefundPegoutUseCase(quoteRepository, contracts, eventBus, rpc, mutex)
+		err := useCase.Run(context.Background(), caseQuote, pegoutQuote)
 		pegoutContract.AssertExpectations(t)
 		btc.AssertExpectations(t)
 		quoteRepository.AssertExpectations(t)
@@ -333,8 +326,8 @@ func TestRefundPegoutUseCase_Run_NoConfirmations(t *testing.T) {
 
 	contracts := blockchain.RskContracts{PegOut: pegoutContract}
 	rpc := blockchain.Rpc{Btc: btc}
-	useCase := pegout.NewRefundPegoutUseCase(quoteRepository, contracts, eventBus, rpc, refundTestLp(), mutex)
-	err := useCase.Run(context.Background(), retainedQuote)
+	useCase := pegout.NewRefundPegoutUseCase(quoteRepository, contracts, eventBus, rpc, mutex)
+	err := useCase.Run(context.Background(), retainedQuote, pegoutQuote)
 
 	quoteRepository.AssertExpectations(t)
 	btc.AssertExpectations(t)
@@ -358,9 +351,9 @@ func TestRefundPegoutUseCase_Run_WrongState(t *testing.T) {
 
 	contracts := blockchain.RskContracts{PegOut: pegoutContract}
 	rpc := blockchain.Rpc{Btc: btc}
-	useCase := pegout.NewRefundPegoutUseCase(quoteRepository, contracts, eventBus, rpc, refundTestLp(), mutex)
+	useCase := pegout.NewRefundPegoutUseCase(quoteRepository, contracts, eventBus, rpc, mutex)
 
-	err := useCase.Run(context.Background(), wrongStateQuote)
+	err := useCase.Run(context.Background(), wrongStateQuote, pegoutQuote)
 
 	quoteRepository.AssertNotCalled(t, "UpdateRetainedQuote")
 	quoteRepository.AssertNotCalled(t, "GetQuote")
@@ -372,4 +365,25 @@ func TestRefundPegoutUseCase_Run_WrongState(t *testing.T) {
 	mutex.AssertNotCalled(t, "Lock")
 	mutex.AssertNotCalled(t, "Unlock")
 	require.ErrorIs(t, err, usecases.WrongStateError)
+}
+
+func TestRefundPegoutUseCase_Run_WaitsForConfirmationsContractChecks(t *testing.T) {
+	// The send-time risk check assumes the refund is tried as soon as the quote's own confirmation
+	// count is reached, because that is the count the contract checks. Waiting for any other count,
+	// such as a higher LPS setting, would make the refund later than the check assumed. This test
+	// covers one confirmation short; TestRefundPegoutUseCase_Run covers exactly enough.
+	btc := new(mocks.BtcRpcMock)
+	btc.On("GetTransactionInfo", retainedQuote.LpBtcTxHash).Return(btcTxInfoMock, nil).Once()
+	pegoutContract := new(mocks.PegoutContractMock)
+	pegoutContract.EXPECT().PausedStatus().Return(blockchain.PauseStatus{IsPaused: false}, nil)
+	useCase := pegout.NewRefundPegoutUseCase(new(mocks.PegoutQuoteRepositoryMock), blockchain.RskContracts{PegOut: pegoutContract},
+		new(mocks.EventBusMock), blockchain.Rpc{Btc: btc}, new(mocks.MutexMock))
+	quoteNeedingMore := pegoutQuote
+	quoteNeedingMore.TransferConfirmations = uint16(btcTxInfoMock.Confirmations) + 1
+
+	err := useCase.Run(context.Background(), retainedQuote, quoteNeedingMore)
+
+	require.ErrorIs(t, err, usecases.NoEnoughConfirmationsError)
+	btc.AssertNotCalled(t, "BuildMerkleBranch", mock.Anything)
+	pegoutContract.AssertNotCalled(t, "RefundPegout", mock.Anything, mock.Anything)
 }

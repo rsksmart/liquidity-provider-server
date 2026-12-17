@@ -8,7 +8,6 @@ import (
 
 	"github.com/rsksmart/liquidity-provider-server/internal/entities"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/blockchain"
-	"github.com/rsksmart/liquidity-provider-server/internal/entities/liquidity_provider"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/quote"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/utils"
 	"github.com/rsksmart/liquidity-provider-server/internal/usecases"
@@ -22,7 +21,6 @@ type PegoutBtcTransferWatcher struct {
 	quotesMutex                  sync.RWMutex
 	getWatchedPegoutQuoteUseCase *w.GetWatchedPegoutQuoteUseCase
 	refundPegoutUseCase          *pegout.RefundPegoutUseCase
-	lp                           liquidity_provider.LiquidityProvider
 	rpc                          blockchain.Rpc
 	ticker                       utils.Ticker
 	eventBus                     entities.EventBus
@@ -34,7 +32,6 @@ type PegoutBtcTransferWatcher struct {
 func NewPegoutBtcTransferWatcher(
 	getWatchedPegoutQuoteUseCase *w.GetWatchedPegoutQuoteUseCase,
 	refundPegoutUseCase *pegout.RefundPegoutUseCase,
-	lp liquidity_provider.LiquidityProvider,
 	rpc blockchain.Rpc,
 	eventBus entities.EventBus,
 	ticker utils.Ticker,
@@ -47,7 +44,6 @@ func NewPegoutBtcTransferWatcher(
 		quotesMutex:                  sync.RWMutex{},
 		getWatchedPegoutQuoteUseCase: getWatchedPegoutQuoteUseCase,
 		refundPegoutUseCase:          refundPegoutUseCase,
-		lp:                           lp,
 		rpc:                          rpc,
 		eventBus:                     eventBus,
 		watcherStopChannel:           watcherStopChannel,
@@ -123,7 +119,7 @@ func (watcher *PegoutBtcTransferWatcher) checkQuotes() {
 
 func (watcher *PegoutBtcTransferWatcher) refundPegout(watchedQuote quote.WatchedPegoutQuote) {
 	var err error
-	if err = watcher.refundPegoutUseCase.Run(context.Background(), watchedQuote.RetainedQuote); errors.Is(err, usecases.NonRecoverableError) {
+	if err = watcher.refundPegoutUseCase.Run(context.Background(), watchedQuote.RetainedQuote, watchedQuote.PegoutQuote); errors.Is(err, usecases.NonRecoverableError) {
 		delete(watcher.quotes, watchedQuote.RetainedQuote.QuoteHash)
 		log.Error(LogPegoutBtcRefundError(watchedQuote.RetainedQuote.QuoteHash, err))
 	} else if err != nil {
@@ -167,10 +163,9 @@ func (watcher *PegoutBtcTransferWatcher) GetCurrentBlock() *big.Int {
 	return watcher.currentBlock
 }
 
+// validateQuote waits for the quote's own confirmation count, because that is the count the
+// contract checks at refund.
 func (watcher *PegoutBtcTransferWatcher) validateQuote(watchedQuote quote.WatchedPegoutQuote, tx blockchain.BitcoinTransactionInformation) bool {
-	requiredConfirmations := watcher.lp.GeneralConfiguration(context.Background()).BtcConfirmations.ForValue(
-		watchedQuote.RetainedQuote.RequiredLiquidity,
-	)
 	return watchedQuote.RetainedQuote.State == quote.PegoutStateSendPegoutSucceeded &&
-		tx.Confirmations >= uint64(requiredConfirmations)
+		tx.Confirmations >= uint64(watchedQuote.PegoutQuote.TransferConfirmations)
 }

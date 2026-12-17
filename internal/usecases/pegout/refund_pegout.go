@@ -8,7 +8,6 @@ import (
 
 	"github.com/rsksmart/liquidity-provider-server/internal/entities"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/blockchain"
-	"github.com/rsksmart/liquidity-provider-server/internal/entities/liquidity_provider"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/quote"
 	"github.com/rsksmart/liquidity-provider-server/internal/usecases"
 )
@@ -23,7 +22,6 @@ type RefundPegoutUseCase struct {
 	contracts       blockchain.RskContracts
 	eventBus        entities.EventBus
 	rpc             blockchain.Rpc
-	lp              liquidity_provider.LiquidityProvider
 	rskWalletMutex  sync.Locker
 }
 
@@ -32,7 +30,6 @@ func NewRefundPegoutUseCase(
 	contracts blockchain.RskContracts,
 	eventBus entities.EventBus,
 	rpc blockchain.Rpc,
-	lp liquidity_provider.LiquidityProvider,
 	rskWalletMutex sync.Locker,
 ) *RefundPegoutUseCase {
 	return &RefundPegoutUseCase{
@@ -40,12 +37,11 @@ func NewRefundPegoutUseCase(
 		contracts:       contracts,
 		eventBus:        eventBus,
 		rpc:             rpc,
-		lp:              lp,
 		rskWalletMutex:  rskWalletMutex,
 	}
 }
 
-func (useCase *RefundPegoutUseCase) Run(ctx context.Context, retainedQuote quote.RetainedPegoutQuote) error {
+func (useCase *RefundPegoutUseCase) Run(ctx context.Context, retainedQuote quote.RetainedPegoutQuote, pegoutQuote quote.PegoutQuote) error {
 	var params blockchain.RefundPegoutParams
 	var err error
 
@@ -57,7 +53,7 @@ func (useCase *RefundPegoutUseCase) Run(ctx context.Context, retainedQuote quote
 		return useCase.publishErrorEvent(ctx, retainedQuote, usecases.WrongStateError, true)
 	}
 
-	if err = useCase.validateBtcTransaction(ctx, retainedQuote); err != nil {
+	if err = useCase.validateBtcTransaction(ctx, retainedQuote, pegoutQuote); err != nil {
 		return err
 	}
 
@@ -168,13 +164,15 @@ func (useCase *RefundPegoutUseCase) performRefundPegout(
 func (useCase *RefundPegoutUseCase) validateBtcTransaction(
 	ctx context.Context,
 	retainedQuote quote.RetainedPegoutQuote,
+	pegoutQuote quote.PegoutQuote,
 ) error {
 	txInfo, err := useCase.rpc.Btc.GetTransactionInfo(retainedQuote.LpBtcTxHash)
 	if err != nil {
 		return useCase.publishErrorEvent(ctx, retainedQuote, err, true)
 	}
-	requiredConfirmations := useCase.lp.GeneralConfiguration(ctx).BtcConfirmations.ForValue(retainedQuote.RequiredLiquidity)
-	if txInfo.Confirmations < uint64(requiredConfirmations) {
+	// The contract checks the quote's own confirmation count at refund, which can differ from the
+	// LPS setting, so the refund waits for that count.
+	if txInfo.Confirmations < uint64(pegoutQuote.TransferConfirmations) {
 		return useCase.publishErrorEvent(ctx, retainedQuote, usecases.NoEnoughConfirmationsError, true)
 	}
 	return nil
