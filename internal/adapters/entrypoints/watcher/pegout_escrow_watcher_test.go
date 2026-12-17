@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rsksmart/liquidity-provider-server/internal/adapters/dataproviders/bitcoin"
 	"github.com/rsksmart/liquidity-provider-server/internal/adapters/entrypoints/watcher"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/blockchain"
@@ -50,6 +51,7 @@ func newEscrowWatcherFixtures() *escrowWatcherFixtures {
 	rpc := blockchain.Rpc{Rsk: f.rskRpc, Btc: &mocks.BtcRpcMock{}}
 	claimUseCase := pegout.NewClaimPegOutUseCase(
 		contracts, rpc, &mocks.BitcoinWalletMock{}, f.lp, f.quoteRepo, &mocks.EventBusMock{}, &sync.Mutex{},
+		watcher.PegoutDepositWatcherInterval, watcher.PegoutBtcTransferWatcherInterval, bitcoin.MinimumEstimatedConfirmations,
 	)
 	f.watcher = watcher.NewPegoutEscrowWatcher(contracts, rpc, f.repository, claimUseCase, nil, 0, 0, time.Minute)
 	f.escrow.EXPECT().GetPegOutState(escrowWatcherRequestHash).Return(blockchain.EscrowedPegOutStateRequested, nil).Once()

@@ -29,6 +29,7 @@ const (
 	blockHash          = "0x6e6f6a"
 	blockNumber uint64 = 440
 	// Same values as the refund watcher interval and the wallet's fee target in production.
+	sendWatcherInterval           = 1 * time.Minute
 	refundWatcherInterval         = 3 * time.Minute
 	minimumEstimatedConfirmations = 2
 )

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/rsksmart/liquidity-provider-server/internal/entities"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/blockchain"
@@ -26,13 +27,16 @@ const (
 var errRequestClosed = errors.New("peg-out request is no longer open")
 
 type ClaimPegOutUseCase struct {
-	contracts       blockchain.RskContracts
-	rpc             blockchain.Rpc
-	btcWallet       blockchain.BitcoinWallet
-	lp              liquidity_provider.LiquidityProvider
-	quoteRepository quote.PegoutQuoteRepository
-	eventBus        entities.EventBus
-	rskWalletMutex  sync.Locker
+	contracts                     blockchain.RskContracts
+	rpc                           blockchain.Rpc
+	btcWallet                     blockchain.BitcoinWallet
+	lp                            liquidity_provider.LiquidityProvider
+	quoteRepository               quote.PegoutQuoteRepository
+	eventBus                      entities.EventBus
+	rskWalletMutex                sync.Locker
+	sendWatcherInterval           time.Duration
+	refundWatcherInterval         time.Duration
+	minimumEstimatedConfirmations uint64
 }
 
 func NewClaimPegOutUseCase(
@@ -43,15 +47,21 @@ func NewClaimPegOutUseCase(
 	quoteRepository quote.PegoutQuoteRepository,
 	eventBus entities.EventBus,
 	rskWalletMutex sync.Locker,
+	sendWatcherInterval time.Duration,
+	refundWatcherInterval time.Duration,
+	minimumEstimatedConfirmations uint64,
 ) *ClaimPegOutUseCase {
 	return &ClaimPegOutUseCase{
-		contracts:       contracts,
-		rpc:             rpc,
-		btcWallet:       btcWallet,
-		lp:              lp,
-		quoteRepository: quoteRepository,
-		eventBus:        eventBus,
-		rskWalletMutex:  rskWalletMutex,
+		contracts:                     contracts,
+		rpc:                           rpc,
+		btcWallet:                     btcWallet,
+		lp:                            lp,
+		quoteRepository:               quoteRepository,
+		eventBus:                      eventBus,
+		rskWalletMutex:                rskWalletMutex,
+		sendWatcherInterval:           sendWatcherInterval,
+		refundWatcherInterval:         refundWatcherInterval,
+		minimumEstimatedConfirmations: minimumEstimatedConfirmations,
 	}
 }
 
@@ -104,7 +114,11 @@ func (useCase *ClaimPegOutUseCase) prepareClaim(
 	if err != nil {
 		return quote.PegoutQuote{}, nil, false, err
 	}
-	skip, err := useCase.checkCapacity(ctx, requestHash, pegoutQuote)
+	skip, err := useCase.shouldSkipForRefundRisk(ctx, requestHash, pegoutQuote)
+	if err != nil || skip {
+		return quote.PegoutQuote{}, nil, skip, err
+	}
+	skip, err = useCase.checkCapacity(ctx, requestHash, pegoutQuote)
 	if err != nil || skip {
 		return quote.PegoutQuote{}, nil, skip, err
 	}
@@ -121,6 +135,32 @@ func (useCase *ClaimPegOutUseCase) prepareClaim(
 		return quote.PegoutQuote{}, nil, skip, err
 	}
 	return pegoutQuote, signature, false, nil
+}
+
+// shouldSkipForRefundRisk does not claim a peg-out the LP could likely not be refunded for in time.
+// Claiming it would either lose the penalty, if the LPS then refuses to send the BTC, or risk the
+// BTC itself. Skipping leaves the peg-out open for another LP.
+func (useCase *ClaimPegOutUseCase) shouldSkipForRefundRisk(ctx context.Context, requestHash string, pegoutQuote quote.PegoutQuote) (bool, error) {
+	latestBlock, err := useCase.rpc.Rsk.GetBlockByNumber(ctx, nil)
+	if err != nil {
+		return false, usecases.WrapUseCaseError(usecases.ClaimPegoutId, err)
+	}
+	// The BTC is sent only after the claim transaction is mined, in about one RSK block, and the send
+	// watcher then picks the quote up on its next tick. Without this time, a peg-out claimed close to
+	// the limit would fail the check again at send, and the LP would lose the penalty.
+	claimToSendDelay := liquidity_provider.AvgRskBlockTimeSec*time.Second + useCase.sendWatcherInterval
+	risk := refundRiskAt(latestBlock, pegoutQuote, claimToSendDelay, useCase.refundWatcherInterval, useCase.minimumEstimatedConfirmations)
+	if risk.Acceptable() {
+		return false, nil
+	}
+	// A skipped request stays in the claim watcher's list. The gas estimate, which also detects a
+	// closed claim window, does not run after a skip, so the window is checked here.
+	if useCase.claimWindowClosed(latestBlock, pegoutQuote) {
+		log.Info(LogClaimPegoutWindowClosed(requestHash))
+		return false, errRequestClosed
+	}
+	log.Info(LogClaimPegoutRefundRiskSkip(requestHash, risk.risk, risk.deadline, risk.limit))
+	return true, nil
 }
 
 func (useCase *ClaimPegOutUseCase) checkAlreadyClaimed(ctx context.Context, requestHash string) (bool, error) {
@@ -274,7 +314,7 @@ func (useCase *ClaimPegOutUseCase) estimateClaimGas(
 	if blockErr != nil {
 		return nil, usecases.WrapUseCaseError(usecases.ClaimPegoutId, errors.Join(err, blockErr))
 	}
-	if uint64(block.Timestamp.Unix()) > uint64(pegoutQuote.DepositDateLimit) {
+	if useCase.claimWindowClosed(block, pegoutQuote) {
 		log.Info(LogClaimPegoutWindowClosed(requestHash))
 		return nil, errRequestClosed
 	}
@@ -516,4 +556,10 @@ func (useCase *ClaimPegOutUseCase) reconcilePendingClaim(ctx context.Context, re
 		return useCase.deletePendingClaim(ctx, retainedQuote.QuoteHash)
 	}
 	return nil
+}
+
+// claimWindowClosed uses the contract's rule: claimPegOut reverts once the block time is after the
+// quote's deposit date limit.
+func (useCase *ClaimPegOutUseCase) claimWindowClosed(latestBlock blockchain.BlockInfo, pegoutQuote quote.PegoutQuote) bool {
+	return uint64(latestBlock.Timestamp.Unix()) > uint64(pegoutQuote.DepositDateLimit)
 }

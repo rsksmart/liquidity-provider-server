@@ -45,7 +45,7 @@ func riskTestQuote(transferConfirmations uint16, timeLeft time.Duration) quote.P
 }
 
 func riskAt(pegoutQuote quote.PegoutQuote) refundRisk {
-	return refundRiskAt(testLatestBlock, pegoutQuote, testRefundWatcherInterval, testMinimumEstimatedConfirmations)
+	return refundRiskAt(testLatestBlock, pegoutQuote, sendsNow, testRefundWatcherInterval, testMinimumEstimatedConfirmations)
 }
 
 func TestRefundRiskAt_PaysOnlyWithEnoughTimeForConfirmations(t *testing.T) {
@@ -81,7 +81,7 @@ func TestRefundRiskAt_CountsFeeAndWatcherBlocksOnTopOfConfirmations(t *testing.T
 	for _, minimumEstimatedConfirmations := range []uint64{2, 3} {
 		for _, transferConfirmations := range []uint16{0, 1, 6} {
 			pegoutQuote := riskTestQuote(transferConfirmations, timeLeft)
-			risk := refundRiskAt(testLatestBlock, pegoutQuote, testRefundWatcherInterval, minimumEstimatedConfirmations)
+			risk := refundRiskAt(testLatestBlock, pegoutQuote, sendsNow, testRefundWatcherInterval, minimumEstimatedConfirmations)
 			btcBlocks := uint64(transferConfirmations) + (minimumEstimatedConfirmations - 1) + 1
 			expected := quote.ProbabilityBitcoinBlocksNotMinedWithin(btcBlocks, timeForBlocks)
 			assert.InDelta(t, expected, risk.risk, riskRoundingTolerance,
@@ -172,4 +172,16 @@ func TestPegoutRiskLimit(t *testing.T) {
 	t.Run("no amounts refuses everything", func(t *testing.T) {
 		assert.InDelta(t, 0.0, pegoutRiskLimit(quote.PegoutQuote{}), 0)
 	})
+}
+
+func TestRefundRiskAt_LaterSendNeedsMoreTimeLeft(t *testing.T) {
+	// A claim is followed by the send only after some time. If the claim check ignored that time, a
+	// peg-out claimed at the limit would fail the send check, and the LP would lose the penalty.
+	timeUntilSend := 90 * time.Second
+	atSendLimit := riskTestQuote(2, 135*time.Minute)
+	assert.True(t, riskAt(atSendLimit).Acceptable())
+	assert.False(t, refundRiskAt(testLatestBlock, atSendLimit, timeUntilSend, testRefundWatcherInterval, testMinimumEstimatedConfirmations).Acceptable())
+
+	withTimeForSend := riskTestQuote(2, 137*time.Minute)
+	assert.True(t, refundRiskAt(testLatestBlock, withTimeForSend, timeUntilSend, testRefundWatcherInterval, testMinimumEstimatedConfirmations).Acceptable())
 }
