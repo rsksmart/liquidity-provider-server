@@ -9,7 +9,6 @@ import (
 	"github.com/rsksmart/liquidity-provider-server/internal/adapters/entrypoints/watcher"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/blockchain"
-	"github.com/rsksmart/liquidity-provider-server/internal/entities/liquidity_provider"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/quote"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/utils"
 	"github.com/rsksmart/liquidity-provider-server/internal/usecases/pegout"
@@ -20,16 +19,6 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
-
-func btcWatcherTestLp() *mocks.ProviderMock {
-	lp := new(mocks.ProviderMock)
-	lp.On("GeneralConfiguration", mock.Anything).Return(liquidity_provider.GeneralConfiguration{
-		BtcConfirmations: liquidity_provider.ConfirmationsPerAmount{
-			"1000": 5,
-		},
-	})
-	return lp
-}
 
 // nolint:funlen
 func TestPegoutBtcTransferWatcher_Start_SentPegout(t *testing.T) {
@@ -42,7 +31,7 @@ func TestPegoutBtcTransferWatcher_Start_SentPegout(t *testing.T) {
 	ticker := &mocks.TickerMock{}
 	ticker.EXPECT().C().Return(make(chan time.Time))
 	ticker.EXPECT().Stop().Return()
-	pegoutWatcher := watcher.NewPegoutBtcTransferWatcher(nil, nil, btcWatcherTestLp(), rpc, eventBus, ticker)
+	pegoutWatcher := watcher.NewPegoutBtcTransferWatcher(nil, nil, rpc, eventBus, ticker)
 
 	go pegoutWatcher.Start()
 	t.Run("handle quote without tx hash", func(t *testing.T) {
@@ -130,8 +119,8 @@ func TestPegoutBtcTransferWatcher_Start_BlockchainCheck(t *testing.T) {
 		GasPrice:          entities.NewWei(1000000000),
 	}
 	pegoutContract.EXPECT().PausedStatus().Return(blockchain.PauseStatus{IsPaused: false, Reason: "", Since: 0}, nil)
-	refundUseCase := pegout.NewRefundPegoutUseCase(pegoutRepository, blockchain.RskContracts{PegOut: pegoutContract}, eventBus, rpc, btcWatcherTestLp(), mutex)
-	pegoutWatcher := watcher.NewPegoutBtcTransferWatcher(nil, refundUseCase, btcWatcherTestLp(), rpc, eventBus, ticker)
+	refundUseCase := pegout.NewRefundPegoutUseCase(pegoutRepository, blockchain.RskContracts{PegOut: pegoutContract}, eventBus, rpc, mutex)
+	pegoutWatcher := watcher.NewPegoutBtcTransferWatcher(nil, refundUseCase, rpc, eventBus, ticker)
 	resetMocks := func() {
 		btcRpc.Calls = []mock.Call{}
 		btcRpc.ExpectedCalls = []*mock.Call{}
@@ -306,7 +295,7 @@ func TestPegoutBtcTransferWatcher_Prepare(t *testing.T) {
 			quoteRepository.EXPECT().GetPegoutCreationData(mock.Anything, mock.Anything).Return(quote.PegoutCreationData{GasPrice: entities.NewWei(int64(i))}).Once()
 		}
 		useCase := w.NewGetWatchedPegoutQuoteUseCase(quoteRepository)
-		pegoutWatcher := watcher.NewPegoutBtcTransferWatcher(useCase, nil, btcWatcherTestLp(), blockchain.Rpc{}, nil, nil)
+		pegoutWatcher := watcher.NewPegoutBtcTransferWatcher(useCase, nil, blockchain.Rpc{}, nil, nil)
 		err := pegoutWatcher.Prepare(context.Background())
 		require.NoError(t, err)
 		for i, q := range quotes {
@@ -324,7 +313,7 @@ func TestPegoutBtcTransferWatcher_Prepare(t *testing.T) {
 		pegoutRepository := &mocks.PegoutQuoteRepositoryMock{}
 		pegoutRepository.EXPECT().GetRetainedQuoteByState(mock.Anything, mock.Anything).Return(nil, assert.AnError).Once()
 		useCase := w.NewGetWatchedPegoutQuoteUseCase(pegoutRepository)
-		addressWatcher := watcher.NewPegoutBtcTransferWatcher(useCase, nil, btcWatcherTestLp(), blockchain.Rpc{}, nil, nil)
+		addressWatcher := watcher.NewPegoutBtcTransferWatcher(useCase, nil, blockchain.Rpc{}, nil, nil)
 		err := addressWatcher.Prepare(context.Background())
 		require.Error(t, err)
 		pegoutRepository.AssertExpectations(t)
@@ -335,7 +324,7 @@ func TestPegoutBtcTransferWatcher_Shutdown(t *testing.T) {
 	eventBus := &mocks.EventBusMock{}
 	eventBus.On("Subscribe", mock.Anything).Return(make(<-chan entities.Event))
 	createWatcherShutdownTest(t, func(ticker utils.Ticker) watcher.Watcher {
-		return watcher.NewPegoutBtcTransferWatcher(nil, nil, btcWatcherTestLp(), blockchain.Rpc{}, eventBus, ticker)
+		return watcher.NewPegoutBtcTransferWatcher(nil, nil, blockchain.Rpc{}, eventBus, ticker)
 	})
 }
 
@@ -357,7 +346,7 @@ func TestPegoutBtcTransferWatcher(t *testing.T) {
 			After(time.Second*2).
 			Return([]quote.RetainedPegoutQuote{}, nil)
 		useCase := w.NewGetWatchedPegoutQuoteUseCase(quoteRepository)
-		pegoutWatcher := watcher.NewPegoutBtcTransferWatcher(useCase, nil, btcWatcherTestLp(), rpc, eventBus, ticker)
+		pegoutWatcher := watcher.NewPegoutBtcTransferWatcher(useCase, nil, rpc, eventBus, ticker)
 
 		prepareDoneChannel := make(chan bool, 1)
 		startDoneChannel := make(chan bool, 1)
@@ -382,16 +371,11 @@ func TestPegoutBtcTransferWatcher(t *testing.T) {
 }
 
 // nolint:funlen
-func TestPegoutBtcTransferWatcher_Step8_ConfirmationTierReadsConfig(t *testing.T) {
+func TestPegoutBtcTransferWatcher_WaitsForConfirmationsContractChecks(t *testing.T) {
+	// The send-time risk check assumes the refund is tried as soon as the quote's own confirmation
+	// count is reached, because that is the count the contract checks. Waiting for any other count,
+	// such as a higher LPS setting, would make the refund later than the check assumed.
 	const requiredConfirmations = 7
-	lp := new(mocks.ProviderMock)
-	lp.On("GeneralConfiguration", mock.Anything).Return(liquidity_provider.GeneralConfiguration{
-		BtcConfirmations: liquidity_provider.ConfirmationsPerAmount{
-			"1000":  2,
-			"5000":  requiredConfirmations,
-			"10000": 12,
-		},
-	})
 
 	testRetainedQuote := quote.RetainedPegoutQuote{
 		QuoteHash:         "a1b2c3",
@@ -400,7 +384,7 @@ func TestPegoutBtcTransferWatcher_Step8_ConfirmationTierReadsConfig(t *testing.T
 		State:             quote.PegoutStateSendPegoutSucceeded,
 		RequiredLiquidity: entities.NewWei(5000),
 	}
-	testPegoutQuote := quote.PegoutQuote{Nonce: 9, TransferConfirmations: 1}
+	testPegoutQuote := quote.PegoutQuote{Nonce: 9, TransferConfirmations: requiredConfirmations}
 
 	pegoutRepository := &mocks.PegoutQuoteRepositoryMock{}
 	btcRpc := &mocks.BtcRpcMock{}
@@ -418,8 +402,8 @@ func TestPegoutBtcTransferWatcher_Step8_ConfirmationTierReadsConfig(t *testing.T
 	mutex.On("Unlock").Return()
 	pegoutContract := &mocks.PegoutContractMock{}
 	pegoutContract.EXPECT().PausedStatus().Return(blockchain.PauseStatus{IsPaused: false}, nil)
-	refundUseCase := pegout.NewRefundPegoutUseCase(pegoutRepository, blockchain.RskContracts{PegOut: pegoutContract}, eventBus, rpc, lp, mutex)
-	pegoutWatcher := watcher.NewPegoutBtcTransferWatcher(nil, refundUseCase, lp, rpc, eventBus, ticker)
+	refundUseCase := pegout.NewRefundPegoutUseCase(pegoutRepository, blockchain.RskContracts{PegOut: pegoutContract}, eventBus, rpc, mutex)
+	pegoutWatcher := watcher.NewPegoutBtcTransferWatcher(nil, refundUseCase, rpc, eventBus, ticker)
 
 	go pegoutWatcher.Start()
 	t.Cleanup(func() {
@@ -438,7 +422,7 @@ func TestPegoutBtcTransferWatcher_Step8_ConfirmationTierReadsConfig(t *testing.T
 		assert.True(collect, ok)
 	}, time.Second, 10*time.Millisecond)
 
-	t.Run("below configured tier does not refund", func(t *testing.T) {
+	t.Run("one confirmation short does not refund", func(t *testing.T) {
 		btcRpc.ExpectedCalls = nil
 		btcRpc.Calls = nil
 		btcRpc.On("GetHeight").Return(big.NewInt(20), nil).Once()
@@ -456,7 +440,7 @@ func TestPegoutBtcTransferWatcher_Step8_ConfirmationTierReadsConfig(t *testing.T
 		pegoutRepository.AssertNotCalled(t, "UpdateRetainedQuote")
 	})
 
-	t.Run("at configured tier attempts refund", func(t *testing.T) {
+	t.Run("exactly enough confirmations attempts refund", func(t *testing.T) {
 		btcRpc.ExpectedCalls = nil
 		btcRpc.Calls = nil
 		pegoutRepository.ExpectedCalls = nil
