@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/rsksmart/liquidity-provider-server/internal/entities"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/blockchain"
@@ -20,13 +21,15 @@ var ConflictedPaymentError = errors.New("the payment conflicts with a mined tran
 type DepositParser = func(receipt blockchain.TransactionReceipt, quoteHash string, lbcAddress string) (blockchain.ParsedLog[quote.PegoutDeposit], error)
 
 type SendPegoutUseCase struct {
-	btcWallet       blockchain.BitcoinWallet
-	quoteRepository quote.PegoutQuoteRepository
-	rpc             blockchain.Rpc
-	eventBus        entities.EventBus
-	contracts       blockchain.RskContracts
-	btcWalletMutex  sync.Locker
-	depositParser   DepositParser
+	btcWallet                     blockchain.BitcoinWallet
+	quoteRepository               quote.PegoutQuoteRepository
+	rpc                           blockchain.Rpc
+	eventBus                      entities.EventBus
+	contracts                     blockchain.RskContracts
+	btcWalletMutex                sync.Locker
+	depositParser                 DepositParser
+	refundWatcherInterval         time.Duration
+	minimumEstimatedConfirmations uint64
 }
 
 func NewSendPegoutUseCase(
@@ -37,15 +40,19 @@ func NewSendPegoutUseCase(
 	contracts blockchain.RskContracts,
 	btcWalletMutex sync.Locker,
 	depositParser DepositParser,
+	refundWatcherInterval time.Duration,
+	minimumEstimatedConfirmations uint64,
 ) *SendPegoutUseCase {
 	return &SendPegoutUseCase{
-		btcWallet:       btcWallet,
-		quoteRepository: quoteRepository,
-		rpc:             rpc,
-		eventBus:        eventBus,
-		contracts:       contracts,
-		btcWalletMutex:  btcWalletMutex,
-		depositParser:   depositParser,
+		btcWallet:                     btcWallet,
+		quoteRepository:               quoteRepository,
+		rpc:                           rpc,
+		eventBus:                      eventBus,
+		contracts:                     contracts,
+		btcWalletMutex:                btcWalletMutex,
+		depositParser:                 depositParser,
+		refundWatcherInterval:         refundWatcherInterval,
+		minimumEstimatedConfirmations: minimumEstimatedConfirmations,
 	}
 }
 
@@ -93,6 +100,12 @@ func (useCase *SendPegoutUseCase) runEscrowClaim(ctx context.Context, retainedQu
 		retainedQuote = setPaymentResult(retainedQuote, blockchain.BitcoinTransactionResult{Hash: payment.Hash, Fee: payment.Fee}, paymentError)
 		return useCase.processSendPegoutResult(ctx, retainedQuote, pegoutQuote, paymentError)
 	}
+	// The check runs right before the send, so little time passes between the decision and the
+	// payment. It runs after the lookup above: a payment already sent must be recorded, not failed
+	// for its risk.
+	if err = useCase.checkRefundRisk(ctx, retainedQuote, pegoutQuote); err != nil {
+		return err
+	}
 	if err = useCase.validateBalance(ctx, retainedQuote, pegoutQuote); err != nil {
 		return err
 	}
@@ -119,6 +132,25 @@ func (useCase *SendPegoutUseCase) findEarlierPayment(
 		return blockchain.BitcoinWalletPayment{}, false, useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, err, true)
 	}
 	return payment, found, nil
+}
+
+// checkRefundRisk refuses to send the BTC when the LP's refund would likely come after the user
+// can take the refund. The refusal is final: waiting only brings the deadline closer.
+func (useCase *SendPegoutUseCase) checkRefundRisk(
+	ctx context.Context,
+	retainedQuote quote.RetainedPegoutQuote,
+	pegoutQuote *quote.PegoutQuote,
+) error {
+	risk, err := evaluateRefundRisk(ctx, useCase.rpc, *pegoutQuote, useCase.refundWatcherInterval, useCase.minimumEstimatedConfirmations)
+	if err != nil {
+		return useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, err, true)
+	}
+	if !risk.Acceptable() {
+		err = fmt.Errorf("%w: risk %g, deadline %s, limit %g",
+			usecases.PegoutTooCloseToExpiryError, risk.risk, risk.deadline.UTC().Format(time.RFC3339), risk.limit)
+		return useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, err, false)
+	}
+	return nil
 }
 
 func (useCase *SendPegoutUseCase) runLegacyDeposit(ctx context.Context, retainedQuote quote.RetainedPegoutQuote) error {

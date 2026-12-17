@@ -31,7 +31,7 @@ func NewApplicationTickers() *ApplicationTickers {
 		PenalizationCheckTicker:           utils.NewTickerWrapper(penalizationCheckInterval),
 		PegoutDepositWatcherTicker:        utils.NewTickerWrapper(pegoutDepositWatcherInterval),
 		PegoutEscrowWatcherTicker:         utils.NewTickerWrapper(pegoutEscrowWatcherInterval),
-		PegoutBtcTransferWatcherTicker:    utils.NewTickerWrapper(pegoutBtcTransferWatcherInterval),
+		PegoutBtcTransferWatcherTicker:    utils.NewTickerWrapper(PegoutBtcTransferWatcherInterval),
 		PegoutBridgeWatcherTicker:         utils.NewTickerWrapper(pegoutBridgeWatcherInterval),
 		BitcoinEclipseCheckTicker:         utils.NewTickerWrapper(bitcoinEclipseCheckInterval),
 		RskEclipseCheckTicker:             utils.NewTickerWrapper(rskEclipseCheckInterval),
