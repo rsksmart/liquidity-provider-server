@@ -99,6 +99,8 @@ func newClaimFixtures() *claimFixtures {
 		f.repo,
 		f.eventBus,
 		&sync.Mutex{},
+		refundWatcherInterval,
+		minimumEstimatedConfirmations,
 	)
 	f.lp.On("RskAddress").Return(claimLpAddress)
 	return f
@@ -131,6 +133,7 @@ func (f *claimFixtures) expectSignedQuoteWithBalance(q quote.PegoutQuote, balanc
 	f.expectPreChecks()
 	f.escrow.EXPECT().GetPegOutQuote(claimRequestHash).Return(q, nil).Once()
 	f.btcRpc.On("EncodeAddress", mock.Anything).Return(claimEncodedBtc, nil).Once()
+	f.expectRefundRiskBlock(claimRiskBlock)
 	f.btcWallet.On("GetBalance").Return(balance, nil).Once()
 	f.repo.On("GetRetainedQuoteByState", mock.Anything,
 		quote.PegoutStateClaimPending, quote.PegoutStateClaimed, quote.PegoutStateWaitingForDepositConfirmations,
@@ -202,6 +205,13 @@ func (f *claimFixtures) expectDelete() {
 	f.repo.On("DeleteQuotes", mock.Anything, []string{claimQuoteHash}).Return(uint(1), nil).Once()
 }
 
+// claimRiskBlock is far from the deadlines of claimEscrowQuote, so the refund risk is acceptable.
+var claimRiskBlock = blockchain.BlockInfo{Number: 1_000, Timestamp: time.Unix(int64(claimDateLimit), 0)}
+
+func (f *claimFixtures) expectRefundRiskBlock(block blockchain.BlockInfo) {
+	f.rskRpc.EXPECT().GetBlockByNumber(mock.Anything, (*big.Int)(nil)).Return(block, nil).Once()
+}
+
 func (f *claimFixtures) expectBlockTime(timestamp int64, err error) {
 	f.rskRpc.EXPECT().GetBlockByNumber(mock.Anything, (*big.Int)(nil)).
 		Run(func(context.Context, *big.Int) { f.calls = append(f.calls, "GetBlockByNumber") }).
@@ -209,7 +219,7 @@ func (f *claimFixtures) expectBlockTime(timestamp int64, err error) {
 }
 
 func TestClaimPegOutUseCase_NoEscrow(t *testing.T) {
-	useCase := pegout.NewClaimPegOutUseCase(blockchain.RskContracts{}, blockchain.Rpc{}, nil, nil, nil, nil, &sync.Mutex{})
+	useCase := pegout.NewClaimPegOutUseCase(blockchain.RskContracts{}, blockchain.Rpc{}, nil, nil, nil, nil, &sync.Mutex{}, refundWatcherInterval, minimumEstimatedConfirmations)
 	result, err := useCase.Run(context.Background(), blockchain.PegOutRequested{RequestHash: claimRequestHash})
 	require.NoError(t, err)
 	assert.Equal(t, pegout.ClaimOutcomeSkipped, result)
@@ -240,6 +250,7 @@ func TestClaimPegOutUseCase_SkipsWhenCapacityIsInsufficient(t *testing.T) {
 	f.expectPreChecks()
 	f.escrow.EXPECT().GetPegOutQuote(claimRequestHash).Return(claimEscrowQuote(), nil).Once()
 	f.btcRpc.On("EncodeAddress", mock.Anything).Return(claimEncodedBtc, nil).Once()
+	f.expectRefundRiskBlock(claimRiskBlock)
 	f.btcWallet.On("GetBalance").Return(entities.NewWei(999_999), nil).Once()
 	f.repo.On("GetRetainedQuoteByState", mock.Anything,
 		quote.PegoutStateClaimPending, quote.PegoutStateClaimed, quote.PegoutStateWaitingForDepositConfirmations,
@@ -493,7 +504,8 @@ func TestClaimPegOutUseCase_ClosedWhenEstimateFindsLostRace(t *testing.T) {
 	result, err := f.run()
 	require.NoError(t, err)
 	assert.Equal(t, pegout.ClaimOutcomeClosed, result)
-	f.rskRpc.AssertNotCalled(t, "GetBlockByNumber", mock.Anything, mock.Anything)
+	// The only block read is the refund risk check: the claim-window check does not run.
+	f.rskRpc.AssertNumberOfCalls(t, "GetBlockByNumber", 1)
 	f.escrow.AssertNotCalled(t, "ClaimPegOut", mock.Anything, mock.Anything, mock.Anything)
 }
 
@@ -624,4 +636,62 @@ func TestClaimPegOutUseCase_ReconcilePendingClaims(t *testing.T) {
 		require.NoError(t, f.useCase.ReconcilePendingClaims(context.Background()))
 		f.rskRpc.AssertNotCalled(t, "GetBlockByNumber", mock.Anything, mock.Anything)
 	})
+}
+
+func TestClaimPegOutUseCase_ClaimsWhenRefundIsLikelyOnTime(t *testing.T) {
+	// Normal peg-outs must still be claimed: the refund risk check only acts close to a deadline.
+	// claimEscrowQuote expires years after claimRiskBlock.
+	f := newClaimFixtures()
+	f.expectPendingRecorded()
+	f.expectClaim(blockchain.TransactionReceipt{TransactionHash: claimTxHash}, nil)
+	f.expectPromote(claimTxHash)
+
+	result, err := f.run()
+
+	require.NoError(t, err)
+	assert.Equal(t, pegout.ClaimOutcomeClaimed, result)
+	f.rskRpc.AssertExpectations(t)
+	f.escrow.AssertExpectations(t)
+}
+
+func TestClaimPegOutUseCase_NeverClaimsWhenRefundIsLikelyLate(t *testing.T) {
+	// Claiming a peg-out the LP could likely not be refunded for in time loses the penalty, if the
+	// LPS then refuses to send, or the BTC, if it sends. Skipping leaves it open for another LP, and
+	// the log tells the operator why.
+	f := newClaimFixtures()
+	nearExpiry := claimEscrowQuote()
+	// 30 minutes and 60 RSK blocks left; 1 confirmation needs about 116 minutes.
+	nearExpiry.ExpireDate = uint32(claimRiskBlock.Timestamp.Add(30 * time.Minute).Unix())
+	nearExpiry.ExpireBlock = uint32(claimRiskBlock.Number) + 60
+	f.expectPreChecks()
+	f.escrow.EXPECT().GetPegOutQuote(claimRequestHash).Return(nearExpiry, nil).Once()
+	f.btcRpc.On("EncodeAddress", mock.Anything).Return(claimEncodedBtc, nil).Once()
+	f.expectRefundRiskBlock(claimRiskBlock)
+
+	checkLog := test.LogContains(t, "refund likely too late, skipping "+claimRequestHash)
+	result, err := f.run()
+
+	require.NoError(t, err)
+	assert.Equal(t, pegout.ClaimOutcomeSkipped, result)
+	assert.True(t, checkLog())
+	f.btcWallet.AssertNotCalled(t, "GetBalance")
+	f.escrow.AssertNotCalled(t, "ClaimPegOut", mock.Anything, mock.Anything, mock.Anything)
+	f.repo.AssertNotCalled(t, "InsertQuote", mock.Anything, mock.Anything)
+}
+
+func TestClaimPegOutUseCase_RetriesWhenRskBlockCannotBeRead(t *testing.T) {
+	// Without the latest block there is no decision. Nothing is claimed or saved, and the error
+	// lets the claim watcher try again later.
+	f := newClaimFixtures()
+	f.expectPreChecks()
+	f.escrow.EXPECT().GetPegOutQuote(claimRequestHash).Return(claimEscrowQuote(), nil).Once()
+	f.btcRpc.On("EncodeAddress", mock.Anything).Return(claimEncodedBtc, nil).Once()
+	f.rskRpc.EXPECT().GetBlockByNumber(mock.Anything, (*big.Int)(nil)).Return(blockchain.BlockInfo{}, assert.AnError).Once()
+
+	result, err := f.run()
+
+	require.ErrorIs(t, err, assert.AnError)
+	assert.Equal(t, pegout.ClaimOutcomeSkipped, result)
+	f.escrow.AssertNotCalled(t, "ClaimPegOut", mock.Anything, mock.Anything, mock.Anything)
+	f.repo.AssertNotCalled(t, "InsertQuote", mock.Anything, mock.Anything)
 }
