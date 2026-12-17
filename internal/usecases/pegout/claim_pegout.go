@@ -155,7 +155,7 @@ func (useCase *ClaimPegOutUseCase) shouldSkipForRefundRisk(ctx context.Context, 
 	}
 	// A skipped request stays in the claim watcher's list. The gas estimate, which also detects a
 	// closed claim window, does not run after a skip, so the window is checked here.
-	if claimWindowClosed(latestBlock, pegoutQuote) {
+	if useCase.claimWindowClosed(latestBlock, pegoutQuote) {
 		log.Info(LogClaimPegoutWindowClosed(requestHash))
 		return false, errRequestClosed
 	}
@@ -314,7 +314,7 @@ func (useCase *ClaimPegOutUseCase) estimateClaimGas(
 	if blockErr != nil {
 		return nil, usecases.WrapUseCaseError(usecases.ClaimPegoutId, errors.Join(err, blockErr))
 	}
-	if claimWindowClosed(block, pegoutQuote) {
+	if useCase.claimWindowClosed(block, pegoutQuote) {
 		log.Info(LogClaimPegoutWindowClosed(requestHash))
 		return nil, errRequestClosed
 	}
@@ -560,6 +560,6 @@ func (useCase *ClaimPegOutUseCase) reconcilePendingClaim(ctx context.Context, re
 
 // claimWindowClosed uses the contract's rule: claimPegOut reverts once the block time is after the
 // quote's deposit date limit.
-func claimWindowClosed(latestBlock blockchain.BlockInfo, pegoutQuote quote.PegoutQuote) bool {
+func (useCase *ClaimPegOutUseCase) claimWindowClosed(latestBlock blockchain.BlockInfo, pegoutQuote quote.PegoutQuote) bool {
 	return uint64(latestBlock.Timestamp.Unix()) > uint64(pegoutQuote.DepositDateLimit)
 }
