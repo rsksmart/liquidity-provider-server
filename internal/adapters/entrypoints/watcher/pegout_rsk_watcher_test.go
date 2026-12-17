@@ -3,9 +3,11 @@ package watcher_test
 import (
 	"context"
 	"fmt"
+	"math/big"
 	"testing"
 	"time"
 
+	"github.com/rsksmart/liquidity-provider-server/internal/adapters/dataproviders/bitcoin"
 	"github.com/rsksmart/liquidity-provider-server/internal/adapters/dataproviders/rootstock"
 	"github.com/rsksmart/liquidity-provider-server/internal/adapters/entrypoints/watcher"
 	"github.com/rsksmart/liquidity-provider-server/internal/configuration/environment"
@@ -157,7 +159,17 @@ func TestPegoutRskDepositWatcher_Start_Claimed(t *testing.T) {
 }
 
 func pegoutClaimedSendQuotes() (quote.PegoutQuote, quote.RetainedPegoutQuote) {
-	return quote.PegoutQuote{Nonce: 1, Value: entities.NewWei(3), GasFee: entities.NewWei(1)},
+	// The deadlines are far away, so the refund risk check lets the send go ahead.
+	return quote.PegoutQuote{
+			Nonce:                 1,
+			Value:                 entities.NewWei(3),
+			GasFee:                entities.NewWei(1),
+			CallFee:               entities.NewWei(1),
+			PenaltyFee:            entities.NewWei(1),
+			TransferConfirmations: 2,
+			ExpireDate:            uint32(time.Now().Add(24 * time.Hour).Unix()),
+			ExpireBlock:           10_000,
+		},
 		quote.RetainedPegoutQuote{
 			QuoteHash: "0102030000000000000000000000000000000000000000000000000000000000",
 			State:     quote.PegoutStateClaimed,
@@ -174,6 +186,7 @@ func TestPegoutRskDepositWatcher_SendClaimed_Success(t *testing.T) {
 	f.escrow.EXPECT().GetPegOutState(retainedQuote.QuoteHash).Return(blockchain.EscrowedPegOutStateClaimed, nil).Once()
 	f.quoteRepository.EXPECT().GetRetainedQuote(mock.Anything, retainedQuote.QuoteHash).Return(&retainedQuote, nil).Once()
 	f.btcWallet.On("FindPaymentWithOpReturn", mock.Anything, pegoutQuote.Value, mock.Anything).Return(blockchain.BitcoinWalletPayment{}, false, nil).Once()
+	f.rskRpc.EXPECT().GetBlockByNumber(mock.Anything, (*big.Int)(nil)).Return(blockchain.BlockInfo{Number: 1, Timestamp: time.Now()}, nil).Once()
 	f.btcWallet.On("GetBalance").Return(entities.NewWei(10000), nil).Once()
 	f.btcWallet.On("CreateUnfundedTransactionWithOpReturn", mock.Anything, pegoutQuote.Value, mock.Anything).Return(rawTx, nil).Once()
 	f.pegoutContract.EXPECT().ValidatePegout(retainedQuote.QuoteHash, rawTx).Return(nil).Once()
@@ -306,6 +319,8 @@ func startPegoutClaimedSendWatcher(
 		contracts,
 		environment.NewApplicationMutexes().BtcWalletMutex(),
 		rootstock.ParseDepositEventByQuoteHash,
+		watcher.PegoutBtcTransferWatcherInterval,
+		bitcoin.MinimumEstimatedConfirmations,
 	)
 	useCases := watcher.NewPegoutRskDepositWatcherUseCases(nil, sendPegoutUseCase)
 	f.watcher = watcher.NewPegoutRskDepositWatcher(useCases, rpc, f.eventBus, ticker, time.Duration(1))

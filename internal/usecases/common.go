@@ -97,6 +97,7 @@ var (
 	QuoteNotFoundError                  = errors.New("quote not found")
 	QuoteNotAcceptedError               = errors.New("quote not accepted")
 	ExpiredQuoteError                   = errors.New("expired quote")
+	PegoutTooCloseToExpiryError         = errors.New("pegout too close to expiry to be refunded in time")
 	NoLiquidityError                    = errors.New("not enough liquidity")
 	ProviderConfigurationError          = errors.New("pegin and pegout providers are not using the same account")
 	WrongStateError                     = errors.New("quote with wrong state")
