@@ -18,6 +18,8 @@ const (
 	refundWatcherExtraBtcBlocks = 1
 	// The highest chance the LP accepts that its refund lands after the user can take the refund.
 	maxPegoutLateRisk = 0.001
+	// sendsNow is the time until the send when the BTC is sent right after the check.
+	sendsNow time.Duration = 0
 )
 
 // refundRisk is the chance that the LP's refund for a peg-out lands after the user can claim
@@ -46,7 +48,7 @@ func evaluateRefundRisk(
 	if err != nil {
 		return refundRisk{}, err
 	}
-	return refundRiskAt(latestBlock, pegoutQuote, refundWatcherInterval, minimumEstimatedConfirmations), nil
+	return refundRiskAt(latestBlock, pegoutQuote, sendsNow, refundWatcherInterval, minimumEstimatedConfirmations), nil
 }
 
 // refundRiskAt computes the risk at latestBlock. The RSK block timestamp is the clock the
@@ -54,6 +56,7 @@ func evaluateRefundRisk(
 func refundRiskAt(
 	latestBlock blockchain.BlockInfo,
 	pegoutQuote quote.PegoutQuote,
+	timeUntilSend time.Duration,
 	refundWatcherInterval time.Duration,
 	minimumEstimatedConfirmations uint64,
 ) refundRisk {
@@ -66,7 +69,7 @@ func refundRiskAt(
 	btcBlocksBeforeRefund := minimumEstimatedConfirmations + blocksAfterFirstConfirmation + refundWatcherExtraBtcBlocks
 	// Once the blocks are there, the refund still waits for one watcher tick and one RSK block.
 	fixedRefundDelay := refundWatcherInterval + liquidity_provider.AvgRskBlockTimeSec*time.Second
-	timeBeforeDeadline := deadline.Sub(now) - fixedRefundDelay
+	timeBeforeDeadline := deadline.Sub(now) - timeUntilSend - fixedRefundDelay
 
 	return refundRisk{
 		risk:     quote.ProbabilityBitcoinBlocksNotMinedWithin(btcBlocksBeforeRefund, timeBeforeDeadline),

@@ -34,6 +34,7 @@ type ClaimPegOutUseCase struct {
 	quoteRepository               quote.PegoutQuoteRepository
 	eventBus                      entities.EventBus
 	rskWalletMutex                sync.Locker
+	sendWatcherInterval           time.Duration
 	refundWatcherInterval         time.Duration
 	minimumEstimatedConfirmations uint64
 }
@@ -46,6 +47,7 @@ func NewClaimPegOutUseCase(
 	quoteRepository quote.PegoutQuoteRepository,
 	eventBus entities.EventBus,
 	rskWalletMutex sync.Locker,
+	sendWatcherInterval time.Duration,
 	refundWatcherInterval time.Duration,
 	minimumEstimatedConfirmations uint64,
 ) *ClaimPegOutUseCase {
@@ -57,6 +59,7 @@ func NewClaimPegOutUseCase(
 		quoteRepository:               quoteRepository,
 		eventBus:                      eventBus,
 		rskWalletMutex:                rskWalletMutex,
+		sendWatcherInterval:           sendWatcherInterval,
 		refundWatcherInterval:         refundWatcherInterval,
 		minimumEstimatedConfirmations: minimumEstimatedConfirmations,
 	}
@@ -138,10 +141,15 @@ func (useCase *ClaimPegOutUseCase) prepareClaim(
 // Claiming it would either lose the penalty, if the LPS then refuses to send the BTC, or risk the
 // BTC itself. Skipping leaves the peg-out open for another LP.
 func (useCase *ClaimPegOutUseCase) shouldSkipForRefundRisk(ctx context.Context, requestHash string, pegoutQuote quote.PegoutQuote) (bool, error) {
-	risk, err := evaluateRefundRisk(ctx, useCase.rpc, pegoutQuote, useCase.refundWatcherInterval, useCase.minimumEstimatedConfirmations)
+	latestBlock, err := useCase.rpc.Rsk.GetBlockByNumber(ctx, nil)
 	if err != nil {
 		return false, usecases.WrapUseCaseError(usecases.ClaimPegoutId, err)
 	}
+	// The BTC is sent only after the claim transaction is mined, in about one RSK block, and the send
+	// watcher then picks the quote up on its next tick. Without this time, a peg-out claimed close to
+	// the limit would fail the check again at send, and the LP would lose the penalty.
+	claimToSendDelay := liquidity_provider.AvgRskBlockTimeSec*time.Second + useCase.sendWatcherInterval
+	risk := refundRiskAt(latestBlock, pegoutQuote, claimToSendDelay, useCase.refundWatcherInterval, useCase.minimumEstimatedConfirmations)
 	if risk.Acceptable() {
 		return false, nil
 	}
