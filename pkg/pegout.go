@@ -102,11 +102,6 @@ func ToPegoutCreationDataDTO(entity quote.PegoutCreationData) PegoutCreationData
 	}
 }
 
-type AcceptPegoutResponse struct {
-	Signature  string `json:"signature" required:"" example:"0x0" description:"Signature of the quote"`
-	LbcAddress string `json:"lbcAddress" required:"" example:"0x0" description:"LBC address to execute depositPegout function"`
-}
-
 type DepositEventDTO struct {
 	TxHash      string    `json:"-"`
 	QuoteHash   string    `json:"quoteHash" example:"0x0" description:"QuoteHash"`

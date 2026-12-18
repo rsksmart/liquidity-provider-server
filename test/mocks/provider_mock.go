@@ -35,11 +35,6 @@ func (m *ProviderMock) HasPegoutLiquidity(ctx context.Context, amount *entities.
 	return args.Error(0)
 }
 
-func (m *ProviderMock) SignPegoutQuote(ctx context.Context, quoteHash string) (string, error) {
-	args := m.Called(ctx, quoteHash)
-	return args.String(0), args.Error(1)
-}
-
 func (m *ProviderMock) GeneralConfiguration(ctx context.Context) liquidity_provider.GeneralConfiguration {
 	args := m.Called(ctx)
 	return args.Get(0).(liquidity_provider.GeneralConfiguration)

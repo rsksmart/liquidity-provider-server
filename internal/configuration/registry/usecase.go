@@ -32,7 +32,6 @@ type UseCaseRegistry struct {
 	sendPegoutUseCase                    *pegout.SendPegoutUseCase
 	claimPegOutUseCase                   *pegout.ClaimPegOutUseCase
 	refundPegoutUseCase                  *pegout.RefundPegoutUseCase
-	acceptPegoutQuoteUseCase             *pegout.AcceptQuoteUseCase
 	getUserDepositsUseCase               *pegout.GetUserDepositsUseCase
 	liquidityCheckUseCase                *liquidity_provider.CheckLiquidityUseCase
 	penalizationAlertUseCase             *liquidity_provider.PenalizationAlertUseCase
@@ -191,13 +190,6 @@ func NewUseCaseRegistry(
 			messaging.EventBus,
 			messaging.Rpc,
 			mutexes.RskWalletMutex(),
-		),
-		acceptPegoutQuoteUseCase: pegout.NewAcceptQuoteUseCase(
-			databaseRegistry.PegoutRepository,
-			rskRegistry.Contracts,
-			lpRegistry.LiquidityProvider,
-			databaseRegistry.TrustedAccountRepository,
-			signingHashFunction,
 		),
 		sendPegoutUseCase: pegout.NewSendPegoutUseCase(
 			btcRegistry.PaymentWallet,
@@ -464,10 +456,6 @@ func (registry *UseCaseRegistry) GetRegistrationUseCase() *liquidity_provider.Re
 
 func (registry *UseCaseRegistry) GetProviderDetailUseCase() *liquidity_provider.GetDetailUseCase {
 	return registry.getProviderDetailUseCase
-}
-
-func (registry *UseCaseRegistry) GetAcceptPegoutQuoteUseCase() *pegout.AcceptQuoteUseCase {
-	return registry.acceptPegoutQuoteUseCase
 }
 
 func (registry *UseCaseRegistry) GetUserDepositsUseCase() *pegout.GetUserDepositsUseCase {

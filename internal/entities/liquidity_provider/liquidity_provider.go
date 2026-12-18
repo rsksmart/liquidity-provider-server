@@ -70,7 +70,6 @@ func ToProviderType(value int) (ProviderType, error) {
 type LiquidityProvider interface {
 	RskAddress() string
 	BtcAddress() string
-	SignPegoutQuote(ctx context.Context, quoteHash string) (string, error)
 	GeneralConfiguration(ctx context.Context) GeneralConfiguration
 	StateConfiguration(ctx context.Context) (StateConfiguration, error)
 	GetSigner() entities.Signer

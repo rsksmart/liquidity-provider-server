@@ -2,7 +2,6 @@ package dataproviders
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -53,27 +52,6 @@ func (lp *LocalLiquidityProvider) RskAddress() string {
 
 func (lp *LocalLiquidityProvider) BtcAddress() string {
 	return lp.btc.Address()
-}
-
-func (lp *LocalLiquidityProvider) SignPegoutQuote(ctx context.Context, quoteHash string) (string, error) {
-	var pegoutQuote *quote.PegoutQuote
-	var err error
-	if pegoutQuote, err = lp.pegoutRepository.GetQuote(ctx, quoteHash); err != nil {
-		return "", err
-	} else if pegoutQuote == nil {
-		return "", usecases.QuoteNotFoundError
-	}
-	hash, err := lp.contracts.PegOut.HashPegoutQuoteEIP712(*pegoutQuote)
-	if err != nil {
-		return "", err
-	}
-
-	signatureBytes, err := lp.signer.SignBytes(hash[:])
-	if err != nil {
-		return "", err
-	}
-	signatureBytes[len(signatureBytes)-1] += 27 // v must be 27 or 28
-	return hex.EncodeToString(signatureBytes), nil
 }
 
 func (lp *LocalLiquidityProvider) HasPegoutLiquidity(ctx context.Context, requiredLiquidity *entities.Wei) error {
