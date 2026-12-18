@@ -184,19 +184,6 @@ components:
       required:
       - collateral
       type: object
-    GetPegoutQuoteResponse:
-      properties:
-        quote:
-          $ref: '#/components/schemas/PegoutQuoteDTO'
-          description: Detail of the quote
-          type: object
-        quoteHash:
-          description: This is a 64 digit number that derives from a quote object
-          type: string
-      required:
-      - quote
-      - quoteHash
-      type: object
     GetTransactionsItem:
       properties:
         amount:
@@ -593,23 +580,6 @@ components:
       - expireBlocks
       - gasFee
       - chainId
-      type: object
-    PegoutQuoteRequest:
-      properties:
-        rskRefundAddress:
-          description: RskRefundAddress
-          example: "0x0"
-          type: string
-        to:
-          description: Bitcoin address that will receive the BTC amount
-          type: string
-        valueToTransfer:
-          description: ValueToTransfer
-          example: "10000000000000"
-      required:
-      - to
-      - valueToTransfer
-      - rskRefundAddress
       type: object
     PegoutQuoteStatusDTO:
       properties:
@@ -1202,23 +1172,6 @@ paths:
         "204":
           description: ""
       summary: Set Pegout Config
-  /pegout/getQuotes:
-    post:
-      description: ' Gets Pegout Quote'
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PegoutQuoteRequest'
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/GetPegoutQuoteResponse'
-          description: ""
-      summary: Pegout GetQuote
   /pegout/status:
     get:
       description: ' Returns the status of an accepted pegout quote'

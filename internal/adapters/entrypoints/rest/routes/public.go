@@ -32,13 +32,6 @@ func GetPublicEndpoints(useCaseRegistry registry.UseCaseRegistry) []PublicEndpoi
 		},
 		{
 			Endpoint: Endpoint{
-				Path:    "/pegout/getQuotes",
-				Method:  http.MethodPost,
-				Handler: handlers.NewGetPegoutQuoteHandler(useCaseRegistry.GetPegoutQuoteUseCase()),
-			},
-		},
-		{
-			Endpoint: Endpoint{
 				Path:    "/pegout/acceptQuote",
 				Method:  http.MethodPost,
 				Handler: handlers.NewAcceptPegoutQuoteHandler(useCaseRegistry.GetAcceptPegoutQuoteUseCase()),

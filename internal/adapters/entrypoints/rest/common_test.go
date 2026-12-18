@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -161,10 +160,11 @@ func TestValidateRequest(t *testing.T) {
 		assert.Contains(t, response.Message, "Error validating request")
 	})
 	t.Run("handle validation error", func(t *testing.T) {
-		req := pkg.PegoutQuoteRequest{
-			ValueToTransfer:  big.NewInt(1),
-			RskRefundAddress: test.AnyHash,
+		type invalidRequest struct {
+			To               string `json:"to" validate:"required"`
+			RskRefundAddress string `json:"rskRefundAddress" validate:"required,eth_addr"`
 		}
+		req := invalidRequest{RskRefundAddress: test.AnyHash}
 		var response rest.ErrorResponse
 		w := httptest.NewRecorder()
 		err := rest.ValidateRequest(w, &req)

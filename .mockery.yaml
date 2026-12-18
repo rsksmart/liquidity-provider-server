@@ -52,7 +52,6 @@ packages:
       HealthUseCase:
       GetPeginCollateralUseCase:
       GetPegoutCollateralUseCase:
-      GetPegoutQuoteUseCase:
       GetProvidersUseCase:
       GetUserDepositsUseCase:
       LoginUseCase:

@@ -23,7 +23,6 @@ type UseCaseId string
 const EthereumSignedMessagePrefix = "\x19Ethereum Signed Message:\n32"
 
 const (
-	GetPegoutQuoteId                UseCaseId = "GetPegoutQuote"
 	AcceptPegoutQuoteId             UseCaseId = "AcceptPegoutQuote"
 	ProviderDetailId                UseCaseId = "ProviderDetail"
 	GetProvidersId                  UseCaseId = "GetProviders"

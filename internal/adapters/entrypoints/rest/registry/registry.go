@@ -10,7 +10,6 @@ import (
 
 type UseCaseRegistry interface {
 	GetProviderDetailUseCase() *liquidity_provider.GetDetailUseCase
-	GetPegoutQuoteUseCase() *pegout.GetQuoteUseCase
 	GetAcceptPegoutQuoteUseCase() *pegout.AcceptQuoteUseCase
 	GetUserDepositsUseCase() *pegout.GetUserDepositsUseCase
 	GetProvidersUseCase() *liquidity_provider.GetProvidersUseCase

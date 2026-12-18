@@ -44,25 +44,3 @@ func handleCommonAcceptQuoteError(w http.ResponseWriter, err error) {
 		rest.JsonErrorResponse(w, http.StatusInternalServerError, jsonErr)
 	}
 }
-
-func handleGetQuoteError(w http.ResponseWriter, err error) {
-	switch {
-	case isGetQuoteBadRequest(err):
-		jsonErr := rest.NewErrorResponseWithDetails("invalid request", rest.DetailsFromError(err), true)
-		rest.JsonErrorResponse(w, http.StatusBadRequest, jsonErr)
-	case errors.Is(err, blockchain.ContractPausedError):
-		jsonErr := rest.NewErrorResponseWithDetails("protocol is paused", rest.DetailsFromError(err), true)
-		rest.JsonErrorResponse(w, http.StatusServiceUnavailable, jsonErr)
-	default:
-		jsonErr := rest.NewErrorResponseWithDetails(UnknownErrorMessage, rest.DetailsFromError(err), false)
-		rest.JsonErrorResponse(w, http.StatusInternalServerError, jsonErr)
-	}
-}
-
-func isGetQuoteBadRequest(err error) bool {
-	return errors.Is(err, blockchain.BtcAddressNotSupportedError) ||
-		errors.Is(err, blockchain.BtcAddressInvalidNetworkError) ||
-		errors.Is(err, usecases.RskAddressNotSupportedError) ||
-		errors.Is(err, usecases.TxBelowMinimumError) ||
-		errors.Is(err, liquidity_provider.AmountOutOfRangeError)
-}
