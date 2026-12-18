@@ -97,13 +97,6 @@ func GetPublicEndpoints(useCaseRegistry registry.UseCaseRegistry) []PublicEndpoi
 		},
 		{
 			Endpoint: Endpoint{
-				Path:    "/pegout/recommended",
-				Method:  http.MethodGet,
-				Handler: handlers.NewRecommendedPegoutHandler(useCaseRegistry.RecommendedPegoutUseCase()),
-			},
-		},
-		{
-			Endpoint: Endpoint{
 				Path:    "/metrics",
 				Method:  http.MethodGet,
 				Handler: promhttp.Handler(),

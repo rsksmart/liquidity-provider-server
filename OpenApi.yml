@@ -709,24 +709,6 @@ components:
           description: Total RBTC assets under LP control
           example: "17000000000000000000"
       type: object
-    RecommendedOperationDTO:
-      properties:
-        estimatedCallFee:
-          description: Estimated call fee if a quote is created with the recommended
-            amount
-          example: "100000"
-        estimatedGasFee:
-          description: Estimated gas fee if a quote is created with the recommended
-            amount
-          example: "100000"
-        recommendedQuoteValue:
-          description: Recommended quote value for the input amount
-          example: "100000"
-      required:
-      - recommendedQuoteValue
-      - estimatedCallFee
-      - estimatedGasFee
-      type: object
     RetainedPeginQuoteDTO:
       properties:
         callForUserTxHash:
@@ -1237,38 +1219,6 @@ paths:
                 $ref: '#/components/schemas/GetPegoutQuoteResponse'
           description: ""
       summary: Pegout GetQuote
-  /pegout/recommended:
-    get:
-      description: ' Returns the recommended quote value to create a quote whose total
-        payment is the input amount'
-      parameters:
-      - description: Amount in wei expected to use as total payment for the quote
-        in: query
-        name: amount
-        required: true
-        schema:
-          description: Amount in wei expected to use as total payment for the quote
-          format: string
-          type: string
-      - description: 'Destination address type for the pegout. Is optional, but if
-          provided, it will  increase the estimation accuracy. Must be one of: p2pkh,
-          p2sh, p2wpkh, p2wsh, p2tr'
-        in: query
-        name: destination_type
-        schema:
-          description: 'Destination address type for the pegout. Is optional, but
-            if provided, it will  increase the estimation accuracy. Must be one of:
-            p2pkh, p2sh, p2wpkh, p2wsh, p2tr'
-          format: string
-          type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RecommendedOperationDTO'
-          description: Recommended operation object
-      summary: Recommended pegout
   /pegout/status:
     get:
       description: ' Returns the status of an accepted pegout quote'

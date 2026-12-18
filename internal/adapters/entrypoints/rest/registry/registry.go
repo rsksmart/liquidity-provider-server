@@ -44,7 +44,6 @@ type UseCaseRegistry interface {
 	UpdateTrustedAccountUseCase() *liquidity_provider.UpdateTrustedAccountUseCase
 	AddTrustedAccountUseCase() *liquidity_provider.AddTrustedAccountUseCase
 	DeleteTrustedAccountUseCase() *liquidity_provider.DeleteTrustedAccountUseCase
-	RecommendedPegoutUseCase() *pegout.RecommendedPegoutUseCase
 	TransferExcessToColdWalletUseCase() *liquidity_provider.TransferExcessToColdWalletUseCase
 	GetLiquidityRatioUseCase() *liquidity_provider.GetLiquidityRatioUseCase
 	SetLiquidityRatioUseCase() *liquidity_provider.SetLiquidityRatioUseCase

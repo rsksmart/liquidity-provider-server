@@ -4,8 +4,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/rsksmart/liquidity-provider-server/internal/entities/utils"
-
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/rsksmart/liquidity-provider-server/internal/adapters/dataproviders/bitcoin"
 	"github.com/rsksmart/liquidity-provider-server/internal/adapters/dataproviders/rootstock"
@@ -76,7 +74,6 @@ type UseCaseRegistry struct {
 	btcEclipseCheckUseCase               *watcher.EclipseCheckUseCase
 	rskEclipseCheckUseCase               *watcher.EclipseCheckUseCase
 	updateBtcReleaseUseCase              *pegout.UpdateBtcReleaseUseCase
-	recommendedPegoutUseCase             *pegout.RecommendedPegoutUseCase
 	transferExcessToColdWalletUseCase    *liquidity_provider.TransferExcessToColdWalletUseCase
 	checkColdWalletAddressChangeUseCase  *liquidity_provider.CheckColdWalletAddressChangeUseCase
 	lowLiquidityAlertUseCase             *liquidity_provider.LowLiquidityAlertUseCase
@@ -422,13 +419,6 @@ func NewUseCaseRegistry(
 			databaseRegistry.BatchPegOutRepository,
 			messaging.EventBus,
 		),
-		recommendedPegoutUseCase: pegout.NewRecommendedPegoutUseCase(
-			lpRegistry.LiquidityProvider,
-			rskRegistry.Contracts,
-			messaging.Rpc,
-			btcRegistry.PaymentWallet,
-			utils.Scale,
-		),
 		transferExcessToColdWalletUseCase: liquidity_provider.NewTransferExcessToColdWalletUseCase(
 			lpRegistry.LiquidityProvider,
 			lpRegistry.LiquidityProvider,
@@ -627,10 +617,6 @@ func (registry *UseCaseRegistry) AddTrustedAccountUseCase() *liquidity_provider.
 
 func (registry *UseCaseRegistry) DeleteTrustedAccountUseCase() *liquidity_provider.DeleteTrustedAccountUseCase {
 	return registry.deleteTrustedAccountUseCase
-}
-
-func (registry *UseCaseRegistry) RecommendedPegoutUseCase() *pegout.RecommendedPegoutUseCase {
-	return registry.recommendedPegoutUseCase
 }
 
 func (registry *UseCaseRegistry) TransferExcessToColdWalletUseCase() *liquidity_provider.TransferExcessToColdWalletUseCase {

@@ -64,7 +64,6 @@ packages:
       SetLiquidityRatioUseCase:
       GetPegoutReportUseCase:
       GetPeginReportUseCase:
-      RecommendedPegoutUseCase:
       GetRevenueReportUseCase:
       GetLiquidityRatioUseCase:
       GetSummariesReportUseCase:
