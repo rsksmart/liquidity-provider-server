@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"github.com/rsksmart/liquidity-provider-server/test"
 	"github.com/stretchr/testify/require"
-	"math/big"
 	"testing"
 )
 
@@ -32,13 +31,6 @@ type InterfacesConfig struct {
 type TestConfig struct {
 	Mempool struct {
 	} `json:"mempool"`
-	Pegout struct {
-		Value              *big.Int `json:"value"`
-		DestinationAddress string   `json:"destinationAddress"`
-		RefundAddress      string   `json:"refundAddress"`
-		PegoutPaymentWait  int64    `json:"pegoutPaymentWait"`
-		PegoutRefundWait   int64    `json:"pegoutRefundWait"`
-	} `json:"pegout"`
 }
 
 type Config struct {

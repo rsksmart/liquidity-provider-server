@@ -19,13 +19,6 @@
     "userPrivateKey": "<user private key>"
   },
   "tests": {
-    "mempool": {},
-    "pegout": {
-      "value": 700000000000000000,
-      "destinationAddress": "mwPaRkHM1CpNVz7UGddNeyAJry5z1rvqv5",
-      "refundAddress": "0x79568c2989232dCa1840087D73d403602364c0D4",
-      "pegoutPaymentWait": 600,
-      "pegoutRefundWait": 600
-    }
+    "mempool": {}
   }
 }
