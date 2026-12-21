@@ -137,62 +137,6 @@ func (_c *BitcoinNetworkMock_DecodeAddress_Call) RunAndReturn(run func(string) (
 	return _c
 }
 
-// EncodeAddress provides a mock function with given fields: addressBytes
-func (_m *BitcoinNetworkMock) EncodeAddress(addressBytes []byte) (string, error) {
-	ret := _m.Called(addressBytes)
-
-	if len(ret) == 0 {
-		panic("no return value specified for EncodeAddress")
-	}
-
-	var r0 string
-	var r1 error
-	if rf, ok := ret.Get(0).(func([]byte) (string, error)); ok {
-		return rf(addressBytes)
-	}
-	if rf, ok := ret.Get(0).(func([]byte) string); ok {
-		r0 = rf(addressBytes)
-	} else {
-		r0 = ret.Get(0).(string)
-	}
-
-	if rf, ok := ret.Get(1).(func([]byte) error); ok {
-		r1 = rf(addressBytes)
-	} else {
-		r1 = ret.Error(1)
-	}
-
-	return r0, r1
-}
-
-// BitcoinNetworkMock_EncodeAddress_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'EncodeAddress'
-type BitcoinNetworkMock_EncodeAddress_Call struct {
-	*mock.Call
-}
-
-// EncodeAddress is a helper method to define mock.On call
-//   - addressBytes []byte
-func (_e *BitcoinNetworkMock_Expecter) EncodeAddress(addressBytes interface{}) *BitcoinNetworkMock_EncodeAddress_Call {
-	return &BitcoinNetworkMock_EncodeAddress_Call{Call: _e.mock.On("EncodeAddress", addressBytes)}
-}
-
-func (_c *BitcoinNetworkMock_EncodeAddress_Call) Run(run func(addressBytes []byte)) *BitcoinNetworkMock_EncodeAddress_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].([]byte))
-	})
-	return _c
-}
-
-func (_c *BitcoinNetworkMock_EncodeAddress_Call) Return(_a0 string, _a1 error) *BitcoinNetworkMock_EncodeAddress_Call {
-	_c.Call.Return(_a0, _a1)
-	return _c
-}
-
-func (_c *BitcoinNetworkMock_EncodeAddress_Call) RunAndReturn(run func([]byte) (string, error)) *BitcoinNetworkMock_EncodeAddress_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // EncodeBase58CheckPayload provides a mock function with given fields: payload
 func (_m *BitcoinNetworkMock) EncodeBase58CheckPayload(payload []byte) (string, error) {
 	ret := _m.Called(payload)

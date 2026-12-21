@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
-	"strings"
 	"sync"
 	"time"
 
@@ -118,10 +117,11 @@ func (useCase *ClaimPegOutUseCase) prepareClaim(
 	ctx context.Context,
 	requestHash string,
 ) (quote.PegoutQuote, []byte, bool, error) {
-	pegoutQuote, err := useCase.loadEncodedQuote(requestHash)
+	loaded, err := useCase.loadEncodedQuote(requestHash)
 	if err != nil {
 		return quote.PegoutQuote{}, nil, false, err
 	}
+	pegoutQuote := loaded.pegoutQuote
 	skip, err := useCase.checkCapacity(ctx, requestHash, pegoutQuote)
 	if err != nil || skip {
 		return quote.PegoutQuote{}, nil, skip, err
@@ -134,7 +134,7 @@ func (useCase *ClaimPegOutUseCase) prepareClaim(
 	if err != nil {
 		return quote.PegoutQuote{}, nil, false, err
 	}
-	skip, err = useCase.checkProfitability(ctx, requestHash, pegoutQuote, claimGas)
+	skip, err = useCase.checkProfitability(ctx, requestHash, loaded, claimGas)
 	if err != nil || skip {
 		return quote.PegoutQuote{}, nil, skip, err
 	}
@@ -206,35 +206,21 @@ func (useCase *ClaimPegOutUseCase) checkRestriction(ctx context.Context, request
 	return true, nil
 }
 
-func (useCase *ClaimPegOutUseCase) loadEncodedQuote(requestHash string) (quote.PegoutQuote, error) {
+// The address is made here, not in checkProfitability where it is used, so a script the LPS cannot
+// pay stops the claim before the capacity check and the signature.
+func (useCase *ClaimPegOutUseCase) loadEncodedQuote(requestHash string) (escrowQuote, error) {
 	pegoutQuote, err := useCase.contracts.PegOutEscrow.GetPegOutQuote(requestHash)
 	if err != nil {
-		return quote.PegoutQuote{}, usecases.WrapUseCaseError(usecases.ClaimPegoutId, err)
+		return escrowQuote{}, usecases.WrapUseCaseError(usecases.ClaimPegoutId, err)
 	}
-	if pegoutQuote.DepositScript, err = useCase.encodeHexAddress(pegoutQuote.DepositScript); err != nil {
-		return quote.PegoutQuote{}, usecases.WrapUseCaseError(usecases.ClaimPegoutId, err)
-	}
-	if pegoutQuote.BtcRefundAddress, err = useCase.encodeHexAddress(pegoutQuote.BtcRefundAddress); err != nil {
-		return quote.PegoutQuote{}, usecases.WrapUseCaseError(usecases.ClaimPegoutId, err)
-	}
-	if pegoutQuote.LpBtcAddress, err = useCase.encodeHexAddress(pegoutQuote.LpBtcAddress); err != nil {
-		return quote.PegoutQuote{}, usecases.WrapUseCaseError(usecases.ClaimPegoutId, err)
+	destination, err := destinationAddress(useCase.rpc.Btc, pegoutQuote.DepositScript)
+	if err != nil {
+		return escrowQuote{}, usecases.WrapUseCaseError(usecases.ClaimPegoutId, err)
 	}
 	// The LP signs the completed quote. Only requestHash is the incomplete-quote hash: claimPegOut
 	// rekeys the peg-out to the completed hash, and the OP_RETURN carries that hash.
 	pegoutQuote.LpRskAddress = useCase.lp.RskAddress()
-	return pegoutQuote, nil
-}
-
-func (useCase *ClaimPegOutUseCase) encodeHexAddress(hexAddress string) (string, error) {
-	addressBytes, err := hex.DecodeString(strings.TrimPrefix(hexAddress, "0x"))
-	if err != nil {
-		return "", err
-	}
-	if len(addressBytes) == 0 {
-		return "", nil
-	}
-	return useCase.rpc.Btc.EncodeAddress(addressBytes)
+	return escrowQuote{pegoutQuote: pegoutQuote, destination: destination}, nil
 }
 
 func (useCase *ClaimPegOutUseCase) checkCapacity(
@@ -324,10 +310,11 @@ func (useCase *ClaimPegOutUseCase) estimateClaimGas(
 func (useCase *ClaimPegOutUseCase) checkProfitability(
 	ctx context.Context,
 	requestHash string,
-	pegoutQuote quote.PegoutQuote,
+	loaded escrowQuote,
 	claimGas *entities.Wei,
 ) (bool, error) {
-	btcFeeEstimation, err := useCase.btcWallet.EstimateTxFees(pegoutQuote.DepositScript, pegoutQuote.Value)
+	pegoutQuote := loaded.pegoutQuote
+	btcFeeEstimation, err := useCase.btcWallet.EstimateTxFees(loaded.destination, pegoutQuote.Value)
 	if err != nil {
 		if errors.Is(err, blockchain.BtcInsufficientFundsError) {
 			log.Debug(LogClaimPegoutCapacitySkip(requestHash))

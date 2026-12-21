@@ -2,6 +2,7 @@ package watcher_test
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"math/big"
 	"testing"
@@ -158,6 +159,11 @@ func TestPegoutRskDepositWatcher_Start_Claimed(t *testing.T) {
 	}, time.Second, 10*time.Millisecond)
 }
 
+const (
+	pegoutClaimedSendScript      = "0014751e76e8199196d454941c45d1b3a323f1433bd6"
+	pegoutClaimedSendDestination = "bcrt1qdest"
+)
+
 func pegoutClaimedSendQuotes() (quote.PegoutQuote, quote.RetainedPegoutQuote) {
 	// The deadlines are far away, so the refund risk check lets the send go ahead.
 	return quote.PegoutQuote{
@@ -169,6 +175,7 @@ func pegoutClaimedSendQuotes() (quote.PegoutQuote, quote.RetainedPegoutQuote) {
 			TransferConfirmations: 2,
 			ExpireDate:            uint32(time.Now().Add(24 * time.Hour).Unix()),
 			ExpireBlock:           10_000,
+			DepositScript:         pegoutClaimedSendScript,
 		},
 		quote.RetainedPegoutQuote{
 			QuoteHash: "0102030000000000000000000000000000000000000000000000000000000000",
@@ -185,12 +192,15 @@ func TestPegoutRskDepositWatcher_SendClaimed_Success(t *testing.T) {
 	f.escrow.EXPECT().GetPegOutQuote(retainedQuote.QuoteHash).Return(pegoutQuote, nil).Once()
 	f.escrow.EXPECT().GetPegOutState(retainedQuote.QuoteHash).Return(blockchain.EscrowedPegOutStateClaimed, nil).Once()
 	f.quoteRepository.EXPECT().GetRetainedQuote(mock.Anything, retainedQuote.QuoteHash).Return(&retainedQuote, nil).Once()
-	f.btcWallet.On("FindPaymentWithOpReturn", mock.Anything, pegoutQuote.Value, mock.Anything).Return(blockchain.BitcoinWalletPayment{}, false, nil).Once()
+	script, err := hex.DecodeString(pegoutClaimedSendScript)
+	require.NoError(t, err)
+	f.btcRpc.On("OutputScriptToAddress", script).Return(pegoutClaimedSendDestination, nil).Once()
+	f.btcWallet.On("FindPaymentWithOpReturn", pegoutClaimedSendDestination, pegoutQuote.Value, mock.Anything).Return(blockchain.BitcoinWalletPayment{}, false, nil).Once()
 	f.rskRpc.EXPECT().GetBlockByNumber(mock.Anything, (*big.Int)(nil)).Return(blockchain.BlockInfo{Number: 1, Timestamp: time.Now()}, nil).Once()
 	f.btcWallet.On("GetBalance").Return(entities.NewWei(10000), nil).Once()
-	f.btcWallet.On("CreateUnfundedTransactionWithOpReturn", mock.Anything, pegoutQuote.Value, mock.Anything).Return(rawTx, nil).Once()
+	f.btcWallet.On("CreateUnfundedTransactionWithOpReturn", pegoutClaimedSendDestination, pegoutQuote.Value, mock.Anything).Return(rawTx, nil).Once()
 	f.pegoutContract.EXPECT().ValidatePegout(retainedQuote.QuoteHash, rawTx).Return(nil).Once()
-	f.btcWallet.On("SendWithOpReturn", mock.Anything, pegoutQuote.Value, mock.Anything).
+	f.btcWallet.On("SendWithOpReturn", pegoutClaimedSendDestination, pegoutQuote.Value, mock.Anything).
 		Return(blockchain.BitcoinTransactionResult{Hash: test.AnyHash, Fee: entities.NewWei(1)}, nil).Once()
 	f.quoteRepository.EXPECT().GetPegoutCreationData(mock.Anything, retainedQuote.QuoteHash).Return(quote.PegoutCreationDataZeroValue()).Once()
 	f.eventBus.On("Publish", mock.AnythingOfType("quote.PegoutBtcSentToUserEvent")).Return().Once()
@@ -285,6 +295,7 @@ type pegoutClaimedSendFixture struct {
 	escrow          *mocks.PegOutEscrowContractMock
 	quoteRepository *mocks.PegoutQuoteRepositoryMock
 	btcWallet       *mocks.BitcoinWalletMock
+	btcRpc          *mocks.BtcRpcMock
 	eventBus        *mocks.EventBusMock
 }
 
@@ -301,6 +312,7 @@ func startPegoutClaimedSendWatcher(
 		escrow:          &mocks.PegOutEscrowContractMock{},
 		quoteRepository: &mocks.PegoutQuoteRepositoryMock{},
 		btcWallet:       &mocks.BitcoinWalletMock{},
+		btcRpc:          &mocks.BtcRpcMock{},
 		eventBus:        &mocks.EventBusMock{},
 	}
 	ticker := &mocks.TickerMock{}
@@ -309,7 +321,7 @@ func startPegoutClaimedSendWatcher(
 	claimedChannel := make(chan entities.Event)
 	f.eventBus.On("Subscribe", quote.ClaimedPegoutQuoteEventId).Return((<-chan entities.Event)(claimedChannel))
 
-	rpc := blockchain.Rpc{Rsk: f.rskRpc}
+	rpc := blockchain.Rpc{Rsk: f.rskRpc, Btc: f.btcRpc}
 	contracts := blockchain.RskContracts{PegOut: f.pegoutContract, PegOutEscrow: f.escrow}
 	sendPegoutUseCase := pegout.NewSendPegoutUseCase(
 		f.btcWallet,
@@ -350,5 +362,6 @@ func (f *pegoutClaimedSendFixture) assertExpectations(t *testing.T) {
 	f.escrow.AssertExpectations(t)
 	f.quoteRepository.AssertExpectations(t)
 	f.btcWallet.AssertExpectations(t)
+	f.btcRpc.AssertExpectations(t)
 	f.eventBus.AssertExpectations(t)
 }

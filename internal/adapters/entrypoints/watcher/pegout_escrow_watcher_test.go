@@ -2,6 +2,7 @@ package watcher_test
 
 import (
 	"context"
+	"encoding/hex"
 	"sync"
 	"testing"
 	"time"
@@ -32,6 +33,7 @@ type escrowWatcherFixtures struct {
 	rskRpc     *mocks.RootstockRpcServerMock
 	repository *mocks.PegOutEscrowWatchRepositoryMock
 	btcWallet  *mocks.BitcoinWalletMock
+	btcRpc     *mocks.BtcRpcMock
 	signer     *mocks.TransactionSignerMock
 	watcher    *watcher.PegoutEscrowWatcher
 }
@@ -45,6 +47,7 @@ func newEscrowWatcherFixtures() *escrowWatcherFixtures {
 		rskRpc:     &mocks.RootstockRpcServerMock{},
 		repository: &mocks.PegOutEscrowWatchRepositoryMock{},
 		btcWallet:  &mocks.BitcoinWalletMock{},
+		btcRpc:     &mocks.BtcRpcMock{},
 		signer:     &mocks.TransactionSignerMock{},
 	}
 	f.repository.EXPECT().GetCheckpoint(mock.Anything).Return(uint64(100), true, nil).Once()
@@ -52,7 +55,7 @@ func newEscrowWatcherFixtures() *escrowWatcherFixtures {
 		{RequestHash: escrowWatcherRequestHash, Amount: entities.NewWei(1)},
 	}, nil).Once()
 	contracts := blockchain.RskContracts{PegOut: f.pegout, PegOutEscrow: f.escrow}
-	rpc := blockchain.Rpc{Rsk: f.rskRpc, Btc: &mocks.BtcRpcMock{}}
+	rpc := blockchain.Rpc{Rsk: f.rskRpc, Btc: f.btcRpc}
 	claimUseCase := pegout.NewClaimPegOutUseCase(
 		contracts, rpc, f.btcWallet, f.lp, f.quoteRepo, &mocks.EventBusMock{}, &sync.Mutex{},
 		watcher.PegoutDepositWatcherInterval, watcher.PegoutBtcTransferWatcherInterval, bitcoin.MinimumEstimatedConfirmations,
@@ -134,8 +137,12 @@ func TestPegoutEscrowWatcher_DropsDeclinedRequest(t *testing.T) {
 		TransferConfirmations: 1,
 		ExpireDate:            uint32(latestBlock.Timestamp.Add(30 * time.Minute).Unix()),
 		ExpireBlock:           uint32(latestBlock.Number),
+		DepositScript:         "0014751e76e8199196d454941c45d1b3a323f1433bd6",
 	}
 	f.escrow.EXPECT().GetPegOutQuote(escrowWatcherRequestHash).Return(nearDeadline, nil).Once()
+	script, err := hex.DecodeString(nearDeadline.DepositScript)
+	require.NoError(t, err)
+	f.btcRpc.On("OutputScriptToAddress", script).Return("bcrt1qdest", nil).Once()
 	f.btcWallet.On("GetBalance").Return(entities.NewWei(1_000), nil).Once()
 	f.quoteRepo.On("GetRetainedQuoteByState", mock.Anything,
 		quote.PegoutStateClaimPending, quote.PegoutStateClaimed, quote.PegoutStateWaitingForDepositConfirmations,
@@ -153,6 +160,7 @@ func TestPegoutEscrowWatcher_DropsDeclinedRequest(t *testing.T) {
 
 	require.NoError(t, f.watcher.Prepare(context.Background()))
 	f.repository.AssertExpectations(t)
+	f.btcRpc.AssertExpectations(t)
 	assert.Empty(t, f.watcher.GetCandidates())
 }
 

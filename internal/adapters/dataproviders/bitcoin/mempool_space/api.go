@@ -104,13 +104,6 @@ func (api *MempoolSpaceApi) DecodeAddress(address string) ([]byte, error) {
 	return bitcoin.DecodeAddress(address)
 }
 
-func (api *MempoolSpaceApi) EncodeAddress(addressBytes []byte) (string, error) {
-	if err := api.validateNetwork(); err != nil {
-		return "", err
-	}
-	return bitcoin.EncodeAddress(addressBytes, api.config)
-}
-
 func (api *MempoolSpaceApi) OutputScriptToAddress(script []byte) (string, error) {
 	if err := api.validateNetwork(); err != nil {
 		return "", err
