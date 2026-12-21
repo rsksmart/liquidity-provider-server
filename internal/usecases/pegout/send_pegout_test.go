@@ -1208,6 +1208,253 @@ func TestSendPegoutUseCase_Run_EscrowEarlierPayment(t *testing.T) {
 	})
 }
 
+func TestSendPegoutUseCase_Run_EscrowNeverPaysWithoutBalanceForValueAndFee(t *testing.T) {
+	// Without this check the LP starts a payment its wallet cannot fund, and the user waits for BTC that never comes.
+	retained, escrowQuote := escrowSendPegoutQuotes()
+	quoteHashBytes, err := hex.DecodeString(retained.QuoteHash)
+	require.NoError(t, err)
+	required := new(entities.Wei).Add(escrowQuote.Value, escrowQuote.GasFee)
+
+	cases := []struct {
+		name          string
+		balance       *entities.Wei
+		balanceError  error
+		expectedError error
+	}{
+		{name: "balance 1 wei below value plus gas fee", balance: new(entities.Wei).Sub(required, entities.NewWei(1)), expectedError: usecases.NoLiquidityError},
+		{name: "balance unknown", balance: nil, balanceError: assert.AnError, expectedError: assert.AnError},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			btcWallet := new(mocks.BitcoinWalletMock)
+			btcWallet.EXPECT().FindPaymentWithOpReturn(escrowSendPegoutDestination, escrowQuote.Value, quoteHashBytes).Return(blockchain.BitcoinWalletPayment{}, false, nil).Once()
+			btcWallet.EXPECT().GetBalance().Return(testCase.balance, testCase.balanceError).Once()
+			quoteRepository := new(mocks.PegoutQuoteRepositoryMock)
+			eventBus := new(mocks.EventBusMock)
+
+			rsk := new(mocks.RootstockRpcServerMock)
+			rsk.On("GetBlockByNumber", mock.Anything, (*big.Int)(nil)).Return(escrowSendLatestBlock(), nil).Once()
+			err := newEscrowSendPegoutUseCase(t, btcWallet, quoteRepository, eventBus, new(mocks.PegoutContractMock), rsk).Run(context.Background(), retained)
+
+			require.ErrorIs(t, err, testCase.expectedError)
+			require.NotErrorIs(t, err, usecases.NonRecoverableError)
+			btcWallet.AssertExpectations(t)
+			btcWallet.AssertNotCalled(t, "SendWithOpReturn", mock.Anything, mock.Anything, mock.Anything)
+			quoteRepository.AssertNotCalled(t, "UpdateRetainedQuote", mock.Anything, mock.Anything)
+			eventBus.AssertNotCalled(t, "Publish", mock.Anything)
+		})
+	}
+}
+
+func TestSendPegoutUseCase_Run_EscrowNeverPaysTransactionContractDidNotAccept(t *testing.T) {
+	// Without this check the LP pays a transaction the contract would reject at refund, and loses the BTC it sent.
+	retained, escrowQuote := escrowSendPegoutQuotes()
+	quoteHashBytes, err := hex.DecodeString(retained.QuoteHash)
+	require.NoError(t, err)
+	paidQuote := escrowQuote
+	paidQuote.DepositAddress = escrowSendPegoutDestination
+	unfundedTx := []byte{0x01, 0x02, 0x03, 0x04}
+	revertError := errors.New("validatePegout reverted with: InvalidDestination")
+	unbuildableError := errors.New("failed to create transaction")
+	callError := errors.New("error validating pegout: connection timeout")
+	cases := []struct {
+		name            string
+		unfundedError   error
+		validationError error
+		expectedError   error
+		failed          bool
+	}{
+		{name: "contract revert marks payment failed", validationError: revertError, expectedError: revertError, failed: true},
+		{name: "unbuildable transaction marks payment failed", unfundedError: unbuildableError, expectedError: unbuildableError, failed: true},
+		{name: "contract call error keeps payment for retry", validationError: callError, expectedError: callError, failed: false},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			btcWallet := new(mocks.BitcoinWalletMock)
+			btcWallet.EXPECT().FindPaymentWithOpReturn(escrowSendPegoutDestination, escrowQuote.Value, quoteHashBytes).Return(blockchain.BitcoinWalletPayment{}, false, nil).Once()
+			btcWallet.EXPECT().GetBalance().Return(entities.NewWei(100_000), nil).Once()
+			pegoutContract := new(mocks.PegoutContractMock)
+			if testCase.unfundedError != nil {
+				btcWallet.EXPECT().CreateUnfundedTransactionWithOpReturn(escrowSendPegoutDestination, escrowQuote.Value, quoteHashBytes).Return(nil, testCase.unfundedError).Once()
+			} else {
+				btcWallet.EXPECT().CreateUnfundedTransactionWithOpReturn(escrowSendPegoutDestination, escrowQuote.Value, quoteHashBytes).Return(unfundedTx, nil).Once()
+				pegoutContract.EXPECT().ValidatePegout(retained.QuoteHash, unfundedTx).Return(testCase.validationError).Once()
+			}
+			quoteRepository := new(mocks.PegoutQuoteRepositoryMock)
+			eventBus := new(mocks.EventBusMock)
+			failedQuote := retained
+			failedQuote.State = quote.PegoutStateSendPegoutFailed
+			if testCase.failed {
+				quoteRepository.EXPECT().UpdateRetainedQuote(test.AnyCtx, failedQuote).Return(nil).Once()
+				eventBus.On("Publish", mock.MatchedBy(func(event quote.PegoutBtcSentToUserEvent) bool {
+					return assert.ObjectsAreEqual(failedQuote, event.RetainedQuote) &&
+						assert.ObjectsAreEqual(paidQuote, event.PegoutQuote) &&
+						errors.Is(event.Error, usecases.NonRecoverableError)
+				})).Return().Once()
+			}
+
+			rsk := new(mocks.RootstockRpcServerMock)
+			rsk.On("GetBlockByNumber", mock.Anything, (*big.Int)(nil)).Return(escrowSendLatestBlock(), nil).Once()
+			err := newEscrowSendPegoutUseCase(t, btcWallet, quoteRepository, eventBus, pegoutContract, rsk).Run(context.Background(), retained)
+
+			require.ErrorIs(t, err, testCase.expectedError)
+			assert.Equal(t, testCase.failed, errors.Is(err, usecases.NonRecoverableError))
+			btcWallet.AssertExpectations(t)
+			btcWallet.AssertNotCalled(t, "SendWithOpReturn", mock.Anything, mock.Anything, mock.Anything)
+			pegoutContract.AssertExpectations(t)
+			quoteRepository.AssertExpectations(t)
+			eventBus.AssertExpectations(t)
+			if !testCase.failed {
+				quoteRepository.AssertNotCalled(t, "UpdateRetainedQuote", mock.Anything, mock.Anything)
+				eventBus.AssertNotCalled(t, "Publish", mock.Anything)
+			}
+		})
+	}
+}
+
+func TestSendPegoutUseCase_Run_EscrowFailedSendIsSavedAsFailed(t *testing.T) {
+	// Without this the quote stays Claimed after the wallet refused to send, and nobody sees that the user is unpaid.
+	retained, escrowQuote := escrowSendPegoutQuotes()
+	quoteHashBytes, err := hex.DecodeString(retained.QuoteHash)
+	require.NoError(t, err)
+	unfundedTx := []byte{0x01, 0x02, 0x03, 0x04}
+	btcWallet := new(mocks.BitcoinWalletMock)
+	btcWallet.EXPECT().FindPaymentWithOpReturn(escrowSendPegoutDestination, escrowQuote.Value, quoteHashBytes).Return(blockchain.BitcoinWalletPayment{}, false, nil).Once()
+	btcWallet.EXPECT().GetBalance().Return(entities.NewWei(100_000), nil).Once()
+	btcWallet.EXPECT().CreateUnfundedTransactionWithOpReturn(escrowSendPegoutDestination, escrowQuote.Value, quoteHashBytes).Return(unfundedTx, nil).Once()
+	btcWallet.EXPECT().SendWithOpReturn(escrowSendPegoutDestination, escrowQuote.Value, quoteHashBytes).Return(blockchain.BitcoinTransactionResult{}, assert.AnError).Once()
+	pegoutContract := new(mocks.PegoutContractMock)
+	pegoutContract.EXPECT().ValidatePegout(retained.QuoteHash, unfundedTx).Return(nil).Once()
+	failedQuote := retained
+	failedQuote.State = quote.PegoutStateSendPegoutFailed
+	quoteRepository := new(mocks.PegoutQuoteRepositoryMock)
+	quoteRepository.EXPECT().UpdateRetainedQuote(test.AnyCtx, failedQuote).Return(nil).Once()
+	quoteRepository.EXPECT().GetPegoutCreationData(test.AnyCtx, retained.QuoteHash).Return(quote.PegoutCreationDataZeroValue()).Once()
+	eventBus := new(mocks.EventBusMock)
+	eventBus.On("Publish", mock.MatchedBy(func(event quote.PegoutBtcSentToUserEvent) bool {
+		return assert.ObjectsAreEqual(failedQuote, event.RetainedQuote) && errors.Is(event.Error, assert.AnError)
+	})).Return().Once()
+
+	rsk := new(mocks.RootstockRpcServerMock)
+	rsk.On("GetBlockByNumber", mock.Anything, (*big.Int)(nil)).Return(escrowSendLatestBlock(), nil).Once()
+	err = newEscrowSendPegoutUseCase(t, btcWallet, quoteRepository, eventBus, pegoutContract, rsk).Run(context.Background(), retained)
+
+	require.ErrorIs(t, err, assert.AnError)
+	btcWallet.AssertExpectations(t)
+	pegoutContract.AssertExpectations(t)
+	quoteRepository.AssertExpectations(t)
+	eventBus.AssertExpectations(t)
+}
+
+func TestSendPegoutUseCase_Run_EscrowReturnsErrorWhenPaymentIsNotSaved(t *testing.T) {
+	// Without this error the watcher treats the run as done, and the paid quote stays Claimed in the database.
+	retained, escrowQuote := escrowSendPegoutQuotes()
+	quoteHashBytes, err := hex.DecodeString(retained.QuoteHash)
+	require.NoError(t, err)
+	unfundedTx := []byte{0x01, 0x02, 0x03, 0x04}
+	btcResult := blockchain.BitcoinTransactionResult{Hash: "escrowbtctx", Fee: entities.NewWei(300)}
+	btcWallet := new(mocks.BitcoinWalletMock)
+	btcWallet.EXPECT().FindPaymentWithOpReturn(escrowSendPegoutDestination, escrowQuote.Value, quoteHashBytes).Return(blockchain.BitcoinWalletPayment{}, false, nil).Once()
+	btcWallet.EXPECT().GetBalance().Return(entities.NewWei(100_000), nil).Once()
+	btcWallet.EXPECT().CreateUnfundedTransactionWithOpReturn(escrowSendPegoutDestination, escrowQuote.Value, quoteHashBytes).Return(unfundedTx, nil).Once()
+	btcWallet.EXPECT().SendWithOpReturn(escrowSendPegoutDestination, escrowQuote.Value, quoteHashBytes).Return(btcResult, nil).Once()
+	pegoutContract := new(mocks.PegoutContractMock)
+	pegoutContract.EXPECT().ValidatePegout(retained.QuoteHash, unfundedTx).Return(nil).Once()
+	paidQuote := retained
+	paidQuote.LpBtcTxHash = btcResult.Hash
+	paidQuote.SendPegoutBtcFee = btcResult.Fee
+	paidQuote.State = quote.PegoutStateSendPegoutSucceeded
+	quoteRepository := new(mocks.PegoutQuoteRepositoryMock)
+	quoteRepository.EXPECT().UpdateRetainedQuote(test.AnyCtx, paidQuote).Return(assert.AnError).Once()
+	eventBus := new(mocks.EventBusMock)
+
+	rsk := new(mocks.RootstockRpcServerMock)
+	rsk.On("GetBlockByNumber", mock.Anything, (*big.Int)(nil)).Return(escrowSendLatestBlock(), nil).Once()
+	err = newEscrowSendPegoutUseCase(t, btcWallet, quoteRepository, eventBus, pegoutContract, rsk).Run(context.Background(), retained)
+
+	require.ErrorIs(t, err, assert.AnError)
+	btcWallet.AssertExpectations(t)
+	pegoutContract.AssertExpectations(t)
+	quoteRepository.AssertExpectations(t)
+	eventBus.AssertNotCalled(t, "Publish", mock.Anything)
+}
+
+func TestSendPegoutUseCase_Run_EscrowConcurrentRunsPayOnce(t *testing.T) {
+	// Without the state check under the wallet lock, two watcher runs pay the user twice and the LP loses the BTC.
+	retained, escrowQuote := escrowSendPegoutQuotes()
+	quoteHashBytes, err := hex.DecodeString(retained.QuoteHash)
+	require.NoError(t, err)
+	const runs = 2
+
+	escrow := mocks.NewPegOutEscrowContractMock(t)
+	escrow.EXPECT().GetPegOutQuote(retained.QuoteHash).Return(escrowQuote, nil).Times(runs)
+	escrow.EXPECT().GetPegOutState(retained.QuoteHash).Return(blockchain.EscrowedPegOutStateClaimed, nil).Times(runs)
+	btcRpc := new(mocks.BtcRpcMock)
+	btcRpc.On("EncodeAddress", mock.Anything).Return(escrowSendPegoutDestination, nil).Times(runs)
+	pegoutContract := new(mocks.PegoutContractMock)
+	pegoutContract.EXPECT().PausedStatus().Return(blockchain.PauseStatus{IsPaused: false}, nil)
+	pegoutContract.EXPECT().ValidatePegout(retained.QuoteHash, mock.Anything).Return(nil)
+
+	updates := new(atomic.Uint64)
+	quoteRepository := new(mocks.PegoutQuoteRepositoryMock)
+	quoteRepository.EXPECT().UpdateRetainedQuote(mock.Anything, mock.Anything).Run(func(context.Context, quote.RetainedPegoutQuote) { updates.Add(1) }).Return(nil)
+	quoteRepository.EXPECT().GetRetainedQuote(mock.Anything, retained.QuoteHash).RunAndReturn(func(context.Context, string) (*quote.RetainedPegoutQuote, error) {
+		stored := retained
+		if updates.Load() > 0 {
+			stored.State = quote.PegoutStateSendPegoutSucceeded
+		}
+		return &stored, nil
+	})
+	quoteRepository.EXPECT().GetPegoutCreationData(mock.Anything, retained.QuoteHash).Return(quote.PegoutCreationDataZeroValue())
+	btcWallet := new(mocks.BitcoinWalletMock)
+	btcWallet.EXPECT().FindPaymentWithOpReturn(escrowSendPegoutDestination, escrowQuote.Value, quoteHashBytes).Return(blockchain.BitcoinWalletPayment{}, false, nil)
+	btcWallet.EXPECT().GetBalance().Return(entities.NewWei(100_000), nil)
+	btcWallet.EXPECT().CreateUnfundedTransactionWithOpReturn(escrowSendPegoutDestination, escrowQuote.Value, quoteHashBytes).Return([]byte{0x01}, nil)
+	btcWallet.EXPECT().SendWithOpReturn(escrowSendPegoutDestination, escrowQuote.Value, quoteHashBytes).Return(blockchain.BitcoinTransactionResult{Hash: "escrowbtctx"}, nil)
+	eventBus := new(mocks.EventBusMock)
+	eventBus.On("Publish", mock.Anything).Return()
+	rsk := new(mocks.RootstockRpcServerMock)
+	rsk.On("GetBlockByNumber", mock.Anything, (*big.Int)(nil)).Return(escrowSendLatestBlock(), nil)
+	useCase := pegout.NewSendPegoutUseCase(
+		btcWallet,
+		quoteRepository,
+		blockchain.Rpc{Btc: btcRpc, Rsk: rsk},
+		eventBus,
+		blockchain.RskContracts{PegOut: pegoutContract, PegOutEscrow: escrow},
+		&sync.Mutex{},
+		rootstock.ParseDepositEventByQuoteHash,
+		refundWatcherInterval,
+		minimumEstimatedConfirmations,
+	)
+
+	succeeded, wrongState := runSendPegoutConcurrently(t, useCase, retained, runs)
+
+	assert.Equal(t, 1, succeeded)
+	assert.Equal(t, 1, wrongState)
+	btcWallet.AssertNumberOfCalls(t, "SendWithOpReturn", 1)
+}
+
+// runSendPegoutConcurrently runs the use case the given number of times at once, and counts the runs that
+// succeeded and the runs that found the quote already in another state.
+func runSendPegoutConcurrently(t *testing.T, useCase *pegout.SendPegoutUseCase, retained quote.RetainedPegoutQuote, runs int) (succeeded, wrongState int) {
+	results := make(chan error, runs)
+	for range runs {
+		go func() { results <- useCase.Run(context.Background(), retained) }()
+	}
+	for range runs {
+		runError := <-results
+		switch {
+		case runError == nil:
+			succeeded++
+		case errors.Is(runError, usecases.WrongStateError):
+			wrongState++
+		default:
+			t.Errorf("unexpected error: %v", runError)
+		}
+	}
+	return succeeded, wrongState
+}
+
 const escrowSendPegoutDestination = "bcrt1qescrowdest"
 
 // escrowSendPegoutQuotes returns a retained quote that the LP claimed in the escrow, and the quote the escrow
