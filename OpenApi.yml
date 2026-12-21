@@ -491,12 +491,12 @@ components:
         chainId:
           description: Chain ID of the RSK network where the quote is valid
           type: integer
-        depositAddr:
-          type: string
         depositConfirmations:
           type: integer
         depositDateLimit:
           type: integer
+        depositScript:
+          type: string
         expireBlocks:
           type: integer
         expireDate:
@@ -532,7 +532,7 @@ components:
       - callFee
       - penaltyFee
       - nonce
-      - depositAddr
+      - depositScript
       - value
       - agreementTimestamp
       - depositDateLimit

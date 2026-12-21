@@ -314,7 +314,7 @@ func mapEscrowPegOutQuote(raw bindings.QuotesPegOutQuote) quote.PegoutQuote {
 		CallFee:               bigIntToWei(raw.CallFee),
 		PenaltyFee:            bigIntToWei(raw.PenaltyFee),
 		Nonce:                 raw.Nonce,
-		DepositAddress:        hex.EncodeToString(raw.DepositScript),
+		DepositScript:         hex.EncodeToString(raw.DepositScript),
 		Value:                 bigIntToWei(raw.Value),
 		AgreementTimestamp:    raw.AgreementTimestamp,
 		DepositDateLimit:      raw.DepositDateLimit,

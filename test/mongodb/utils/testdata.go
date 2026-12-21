@@ -95,7 +95,7 @@ func NewTestPegoutQuote(hash string) quote.CreatedPegoutQuote {
 			CallFee:               entities.NewWei(2000000),
 			PenaltyFee:            entities.NewWei(10000000),
 			Nonce:                 99,
-			DepositAddress:        "0xdeposit1234567890abcdef1234567890abcdef",
+			DepositScript:         "0xdeposit1234567890abcdef1234567890abcdef",
 			Value:                 entities.NewWei(1000000000000000000),
 			AgreementTimestamp:    uint32(defaultNow.Unix()),
 			DepositDateLimit:      uint32(defaultNow.Add(2 * time.Hour).Unix()),

@@ -42,7 +42,7 @@ func claimEscrowQuote() quote.PegoutQuote {
 		CallFee:               entities.NewWei(10_000_000_000_000_000),
 		PenaltyFee:            entities.NewWei(1),
 		Nonce:                 1,
-		DepositAddress:        "6f0011223344556677889900112233445566778899",
+		DepositScript:         "6f0011223344556677889900112233445566778899",
 		Value:                 entities.NewWei(1_000_000),
 		AgreementTimestamp:    1,
 		DepositDateLimit:      claimDateLimit,
@@ -140,7 +140,7 @@ func (f *claimFixtures) expectSignedQuoteWithBalance(q quote.PegoutQuote, balanc
 	).Return([]quote.RetainedPegoutQuote{}, nil).Once()
 	eip712Hash := [32]byte{9, 8, 7}
 	f.pegout.EXPECT().HashPegoutQuoteEIP712(mock.MatchedBy(func(signed quote.PegoutQuote) bool {
-		return isCompletedClaimQuote(signed) && signed.DepositAddress == claimEncodedBtc &&
+		return isCompletedClaimQuote(signed) && signed.DepositScript == claimEncodedBtc &&
 			signed.BtcRefundAddress == "" && signed.LpBtcAddress == ""
 	})).Return(eip712Hash, nil).Once()
 	f.lp.On("GetSigner").Return(f.signer).Once()

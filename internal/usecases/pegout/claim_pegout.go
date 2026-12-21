@@ -211,7 +211,7 @@ func (useCase *ClaimPegOutUseCase) loadEncodedQuote(requestHash string) (quote.P
 	if err != nil {
 		return quote.PegoutQuote{}, usecases.WrapUseCaseError(usecases.ClaimPegoutId, err)
 	}
-	if pegoutQuote.DepositAddress, err = useCase.encodeHexAddress(pegoutQuote.DepositAddress); err != nil {
+	if pegoutQuote.DepositScript, err = useCase.encodeHexAddress(pegoutQuote.DepositScript); err != nil {
 		return quote.PegoutQuote{}, usecases.WrapUseCaseError(usecases.ClaimPegoutId, err)
 	}
 	if pegoutQuote.BtcRefundAddress, err = useCase.encodeHexAddress(pegoutQuote.BtcRefundAddress); err != nil {
@@ -327,7 +327,7 @@ func (useCase *ClaimPegOutUseCase) checkProfitability(
 	pegoutQuote quote.PegoutQuote,
 	claimGas *entities.Wei,
 ) (bool, error) {
-	btcFeeEstimation, err := useCase.btcWallet.EstimateTxFees(pegoutQuote.DepositAddress, pegoutQuote.Value)
+	btcFeeEstimation, err := useCase.btcWallet.EstimateTxFees(pegoutQuote.DepositScript, pegoutQuote.Value)
 	if err != nil {
 		if errors.Is(err, blockchain.BtcInsufficientFundsError) {
 			log.Debug(LogClaimPegoutCapacitySkip(requestHash))

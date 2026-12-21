@@ -127,7 +127,7 @@ func (useCase *SendPegoutUseCase) findEarlierPayment(
 	if err != nil {
 		return blockchain.BitcoinWalletPayment{}, false, useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, err, false)
 	}
-	payment, found, err = useCase.btcWallet.FindPaymentWithOpReturn(pegoutQuote.DepositAddress, pegoutQuote.Value, quoteHashBytes)
+	payment, found, err = useCase.btcWallet.FindPaymentWithOpReturn(pegoutQuote.DepositScript, pegoutQuote.Value, quoteHashBytes)
 	if err != nil {
 		return blockchain.BitcoinWalletPayment{}, false, useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, err, true)
 	}
@@ -178,7 +178,7 @@ func (useCase *SendPegoutUseCase) loadEncodedEscrowQuote(ctx context.Context, re
 	if err != nil {
 		return nil, useCase.publishErrorEvent(ctx, retainedQuote, quote.PegoutQuote{}, err, true)
 	}
-	if pegoutQuote.DepositAddress, err = useCase.encodeHexAddress(pegoutQuote.DepositAddress); err != nil {
+	if pegoutQuote.DepositScript, err = useCase.encodeHexAddress(pegoutQuote.DepositScript); err != nil {
 		return nil, useCase.publishErrorEvent(ctx, retainedQuote, quote.PegoutQuote{}, err, false)
 	}
 	if pegoutQuote.BtcRefundAddress, err = useCase.encodeHexAddress(pegoutQuote.BtcRefundAddress); err != nil {
@@ -261,7 +261,7 @@ func (useCase *SendPegoutUseCase) performSendPegout(
 		return quote.RetainedPegoutQuote{}, useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, err, !isNonRecoverable)
 	}
 
-	txResult, err := useCase.btcWallet.SendWithOpReturn(pegoutQuote.DepositAddress, pegoutQuote.Value, quoteHashBytes)
+	txResult, err := useCase.btcWallet.SendWithOpReturn(pegoutQuote.DepositScript, pegoutQuote.Value, quoteHashBytes)
 	return setPaymentResult(retainedQuote, txResult, err), err
 }
 
@@ -302,7 +302,7 @@ func (useCase *SendPegoutUseCase) validatePegoutTransaction(
 	quoteHashBytes []byte,
 ) error {
 	rawTx, err := useCase.btcWallet.CreateUnfundedTransactionWithOpReturn(
-		pegoutQuote.DepositAddress,
+		pegoutQuote.DepositScript,
 		pegoutQuote.Value,
 		quoteHashBytes,
 	)

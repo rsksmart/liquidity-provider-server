@@ -15,7 +15,7 @@ type PegoutQuoteDTO struct {
 	CallFee               *big.Int `json:"callFee" required:"" validate:"required"`
 	PenaltyFee            *big.Int `json:"penaltyFee" required:"" validate:"required"`
 	Nonce                 int64    `json:"nonce" required:"" validate:"required"`
-	DepositAddr           string   `json:"depositAddr" required:"" validate:"required"`
+	DepositScript         string   `json:"depositScript" required:"" validate:"required"`
 	Value                 *big.Int `json:"value" required:"" validate:"required"`
 	AgreementTimestamp    uint32   `json:"agreementTimestamp" required:"" validate:"required"`
 	DepositDateLimit      uint32   `json:"depositDateLimit" required:"" validate:"required"`
@@ -63,7 +63,7 @@ func ToPegoutQuoteDTO(entity quote.PegoutQuote) PegoutQuoteDTO {
 		CallFee:               entity.CallFee.AsBigInt(),
 		PenaltyFee:            entity.PenaltyFee.AsBigInt(),
 		Nonce:                 entity.Nonce,
-		DepositAddr:           entity.DepositAddress,
+		DepositScript:         entity.DepositScript,
 		Value:                 entity.Value.AsBigInt(),
 		AgreementTimestamp:    entity.AgreementTimestamp,
 		DepositDateLimit:      entity.DepositDateLimit,

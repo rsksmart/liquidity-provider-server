@@ -13,7 +13,7 @@
     "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "btc_refund_address": "mzBc4XEFSdzCDcTxAgf6EZXgsZWpztRhef",
     "lp_btc_address": "mnYcQxCZBbmLzNfE9BhV7E8E2u7amdz5y6",
-    "deposit_address": "0xdeposit1234567890abcdef1234567890abcdef",
+    "deposit_script": "0xdeposit1234567890abcdef1234567890abcdef",
     "lbc_address": "0xaabbccdd11223344556677889900aabbccddeeff",
     "call_fee": "2000000",
     "penalty_fee": "10000000",
@@ -71,7 +71,7 @@
     "lbc_address": "0xaabbccdd11223344556677889900aabbccddeeff",
     "btc_refund_address": "mzBc4XEFSdzCDcTxAgf6EZXgsZWpztRhef",
     "rsk_refund_address": "0xabcdef1234567890abcdef1234567890abcdef12",
-    "deposit_address": "0xdeposit1234567890abcdef1234567890abcdef",
+    "deposit_script": "0xdeposit1234567890abcdef1234567890abcdef",
     "value": "1000000000000000000",
     "expire_blocks": {
       "$numberLong": "100000"
@@ -117,7 +117,7 @@
     "chain_id": {
       "$numberLong": "31"
     },
-    "deposit_address": "0xdeposit1234567890abcdef1234567890abcdef"
+    "deposit_script": "0xdeposit1234567890abcdef1234567890abcdef"
   },
   {
     "value": "1000000000000000000",
@@ -126,7 +126,7 @@
     "nonce": {
       "$numberLong": "99"
     },
-    "deposit_address": "0xdeposit1234567890abcdef1234567890abcdef",
+    "deposit_script": "0xdeposit1234567890abcdef1234567890abcdef",
     "deposit_date_limit": {
       "$numberLong": "1767222000"
     },
@@ -174,7 +174,7 @@
     "nonce": {
       "$numberLong": "99"
     },
-    "deposit_address": "0xdeposit1234567890abcdef1234567890abcdef",
+    "deposit_script": "0xdeposit1234567890abcdef1234567890abcdef",
     "value": "1000000000000000000",
     "deposit_confirmations": {
       "$numberInt": "10"

@@ -34,7 +34,7 @@ var testPegoutQuote = quote.PegoutQuote{
 	CallFee:               entities.NewWei(100000000000000),
 	PenaltyFee:            entities.NewWei(10000000000000),
 	Nonce:                 6410832321595034747,
-	DepositAddress:        "n2Ge4xMVQKp5Hzzf8xTBJBLppRgjRZYYyq",
+	DepositScript:         "n2Ge4xMVQKp5Hzzf8xTBJBLppRgjRZYYyq",
 	Value:                 entities.NewWei(5000000000000000),
 	AgreementTimestamp:    1721944367,
 	DepositDateLimit:      1721951567,
@@ -90,7 +90,7 @@ var testPegoutCreationData = quote.PegoutCreationData{
 
 func TestPegoutMongoRepository_InsertQuote(t *testing.T) {
 	t.Run("Insert pegout quote successfully", func(t *testing.T) {
-		const expectedLog = "INSERT interaction with db: {PegoutQuote:{LbcAddress:0xc2A630c053D12D63d32b025082f6Ba268db18300 LpRskAddress:0x7c4890a0f1d4bbf2c669ac2d1effa185c505359b BtcRefundAddress:n2Ge4xMVQKp5Hzzf8xTBJBLppRgjRZYYyq RskRefundAddress:0x79568C2989232dcA1840087d73d403602364c0D4 LpBtcAddress:mvL2bVzGUeC9oqVyQWJ4PxQspFzKgjzAqe CallFee:100000000000000 PenaltyFee:10000000000000 Nonce:6410832321595034747 DepositAddress:n2Ge4xMVQKp5Hzzf8xTBJBLppRgjRZYYyq Value:5000000000000000 AgreementTimestamp:1721944367 DepositDateLimit:1721951567 DepositConfirmations:4 TransferConfirmations:2 TransferTime:7200 ExpireDate:1721958767 ExpireBlock:5366409 GasFee:4170000000000 ChainId:31} Hash:any value}"
+		const expectedLog = "INSERT interaction with db: {PegoutQuote:{LbcAddress:0xc2A630c053D12D63d32b025082f6Ba268db18300 LpRskAddress:0x7c4890a0f1d4bbf2c669ac2d1effa185c505359b BtcRefundAddress:n2Ge4xMVQKp5Hzzf8xTBJBLppRgjRZYYyq RskRefundAddress:0x79568C2989232dcA1840087d73d403602364c0D4 LpBtcAddress:mvL2bVzGUeC9oqVyQWJ4PxQspFzKgjzAqe CallFee:100000000000000 PenaltyFee:10000000000000 Nonce:6410832321595034747 DepositScript:n2Ge4xMVQKp5Hzzf8xTBJBLppRgjRZYYyq Value:5000000000000000 AgreementTimestamp:1721944367 DepositDateLimit:1721951567 DepositConfirmations:4 TransferConfirmations:2 TransferTime:7200 ExpireDate:1721958767 ExpireBlock:5366409 GasFee:4170000000000 ChainId:31} Hash:any value}"
 		client, db := getClientAndDatabaseMocks()
 		quoteCollection := &mocks.CollectionBindingMock{}
 		creationDataCollection := &mocks.CollectionBindingMock{}
@@ -152,7 +152,7 @@ func TestPegoutMongoRepository_GetQuote(t *testing.T) {
 	client, collection := getClientAndCollectionMocks(mongo.PegoutQuoteCollection)
 	log.SetLevel(log.DebugLevel)
 	t.Run("Get pegout quote successfully", func(t *testing.T) {
-		const expectedLog = "READ interaction with db: {LbcAddress:0xc2A630c053D12D63d32b025082f6Ba268db18300 LpRskAddress:0x7c4890a0f1d4bbf2c669ac2d1effa185c505359b BtcRefundAddress:n2Ge4xMVQKp5Hzzf8xTBJBLppRgjRZYYyq RskRefundAddress:0x79568C2989232dcA1840087d73d403602364c0D4 LpBtcAddress:mvL2bVzGUeC9oqVyQWJ4PxQspFzKgjzAqe CallFee:100000000000000 PenaltyFee:10000000000000 Nonce:6410832321595034747 DepositAddress:n2Ge4xMVQKp5Hzzf8xTBJBLppRgjRZYYyq Value:5000000000000000 AgreementTimestamp:1721944367 DepositDateLimit:1721951567 DepositConfirmations:4 TransferConfirmations:2 TransferTime:7200 ExpireDate:1721958767 ExpireBlock:5366409 GasFee:4170000000000 ChainId:31}"
+		const expectedLog = "READ interaction with db: {LbcAddress:0xc2A630c053D12D63d32b025082f6Ba268db18300 LpRskAddress:0x7c4890a0f1d4bbf2c669ac2d1effa185c505359b BtcRefundAddress:n2Ge4xMVQKp5Hzzf8xTBJBLppRgjRZYYyq RskRefundAddress:0x79568C2989232dcA1840087d73d403602364c0D4 LpBtcAddress:mvL2bVzGUeC9oqVyQWJ4PxQspFzKgjzAqe CallFee:100000000000000 PenaltyFee:10000000000000 Nonce:6410832321595034747 DepositScript:n2Ge4xMVQKp5Hzzf8xTBJBLppRgjRZYYyq Value:5000000000000000 AgreementTimestamp:1721944367 DepositDateLimit:1721951567 DepositConfirmations:4 TransferConfirmations:2 TransferTime:7200 ExpireDate:1721958767 ExpireBlock:5366409 GasFee:4170000000000 ChainId:31}"
 		repo := mongo.NewPegoutMongoRepository(mongo.NewConnection(client, time.Duration(1)))
 		collection.On("FindOne", mock.Anything, bson.D{bson.E{Key: "hash", Value: test.AnyHash}}).
 			Return(mongoDb.NewSingleResultFromDocument(mongo.StoredPegoutQuote{
@@ -1515,7 +1515,7 @@ func buildPegoutAggregationDocument(q quote.PegoutQuote, retained quote.Retained
 		{Key: "call_fee", Value: q.CallFee.String()},
 		{Key: "penalty_fee", Value: q.PenaltyFee.String()},
 		{Key: "nonce", Value: q.Nonce},
-		{Key: "deposit_address", Value: q.DepositAddress},
+		{Key: "deposit_script", Value: q.DepositScript},
 		{Key: "value", Value: q.Value.String()},
 		{Key: "agreement_timestamp", Value: q.AgreementTimestamp},
 		{Key: "deposit_date_limit", Value: q.DepositDateLimit},
@@ -1709,7 +1709,7 @@ func TestPegoutMongoRepository_GetQuotesWithRetainedByStateAndDate_ZeroValueNorm
 		{Key: "call_fee", Value: testQuote.CallFee.String()},
 		{Key: "penalty_fee", Value: testQuote.PenaltyFee.String()},
 		{Key: "nonce", Value: testQuote.Nonce},
-		{Key: "deposit_address", Value: testQuote.DepositAddress},
+		{Key: "deposit_script", Value: testQuote.DepositScript},
 		{Key: "value", Value: testQuote.Value.String()},
 		{Key: "agreement_timestamp", Value: testQuote.AgreementTimestamp},
 		{Key: "deposit_date_limit", Value: testQuote.DepositDateLimit},

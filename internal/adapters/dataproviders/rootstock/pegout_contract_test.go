@@ -32,7 +32,7 @@ var pegoutQuote = quote.PegoutQuote{
 	CallFee:               entities.NewWei(1),
 	PenaltyFee:            entities.NewWei(2),
 	Nonce:                 3,
-	DepositAddress:        "mzpvGLbwqFK7zvtFanb3r83WpwDxNQUYcz",
+	DepositScript:         "mzpvGLbwqFK7zvtFanb3r83WpwDxNQUYcz",
 	Value:                 entities.NewWei(11),
 	AgreementTimestamp:    10,
 	DepositDateLimit:      5,
@@ -233,7 +233,7 @@ func TestPegoutContractImpl_HashPegoutQuote_ParsingErrors(t *testing.T) {
 	})
 	t.Run("Invalid destination address", func(t *testing.T) {
 		testQuote := pegoutQuote
-		testQuote.DepositAddress = test.AnyString
+		testQuote.DepositScript = test.AnyString
 		result, err := pegoutContract.HashPegoutQuote(testQuote)
 		require.Error(t, err)
 		assert.Empty(t, result)
