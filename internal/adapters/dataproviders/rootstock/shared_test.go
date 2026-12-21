@@ -113,31 +113,11 @@ func mustPackLiquidityProviders(t *testing.T, provider []discoveryBindings.Flyov
 
 func mustPackPegoutQuote(t *testing.T, q pegoutBindings.QuotesPegOutQuote) []byte {
 	t.Helper()
-	quoteType, err := abi.NewType("tuple", "structQuotes.PegOutQuote", []abi.ArgumentMarshaling{
-		{Name: "callFee", Type: "uint256"},
-		{Name: "penaltyFee", Type: "uint256"},
-		{Name: "value", Type: "uint256"},
-		{Name: "gasFee", Type: "uint256"},
-		{Name: "lbcAddress", Type: "address"},
-		{Name: "lpRskAddress", Type: "address"},
-		{Name: "rskRefundAddress", Type: "address"},
-		{Name: "nonce", Type: "int64"},
-		{Name: "agreementTimestamp", Type: "uint32"},
-		{Name: "depositDateLimit", Type: "uint32"},
-		{Name: "transferTime", Type: "uint32"},
-		{Name: "expireDate", Type: "uint32"},
-		{Name: "expireBlock", Type: "uint32"},
-		{Name: "depositConfirmations", Type: "uint16"},
-		{Name: "transferConfirmations", Type: "uint16"},
-		{Name: "depositAddress", Type: "bytes"},
-		{Name: "btcRefundAddress", Type: "bytes"},
-		{Name: "lpBtcAddress", Type: "bytes"},
-	})
+	parsed, err := pegoutBindings.PegoutContractMetaData.ParseABI()
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := abi.Arguments{{Type: quoteType}}
-	encoded, err := args.Pack(q)
+	encoded, err := parsed.Methods["validatePegout"].Outputs.Pack(q)
 	if err != nil {
 		t.Fatal(err)
 	}

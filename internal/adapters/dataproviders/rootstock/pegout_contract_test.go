@@ -623,6 +623,7 @@ func TestPegoutContractImpl_ValidatePegout(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		signerMock.On("Address").Return(rootstocktest.ParsedAddress).Once()
 		expectedQuote := bindings.QuotesPegOutQuote{
+			ChainId:               big.NewInt(31),
 			CallFee:               big.NewInt(1),
 			PenaltyFee:            big.NewInt(1),
 			Value:                 big.NewInt(1),
