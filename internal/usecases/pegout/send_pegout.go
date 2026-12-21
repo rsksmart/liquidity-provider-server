@@ -63,10 +63,10 @@ func (useCase *SendPegoutUseCase) Run(ctx context.Context, retainedQuote quote.R
 	if err := useCase.validateRetainedQuote(ctx, retainedQuote); err != nil {
 		return err
 	}
-	if useCase.isEscrowClaimPath(retainedQuote) {
-		return useCase.runEscrowClaim(ctx, retainedQuote)
+	if !useCase.isEscrowClaimPath(retainedQuote) {
+		return useCase.publishErrorEvent(ctx, retainedQuote, quote.PegoutQuote{}, usecases.WrongStateError, true)
 	}
-	return useCase.runLegacyDeposit(ctx, retainedQuote)
+	return useCase.runEscrowClaim(ctx, retainedQuote)
 }
 
 func (useCase *SendPegoutUseCase) isEscrowClaimPath(retainedQuote quote.RetainedPegoutQuote) bool {
@@ -153,29 +153,6 @@ func (useCase *SendPegoutUseCase) checkRefundRisk(
 	return nil
 }
 
-func (useCase *SendPegoutUseCase) runLegacyDeposit(ctx context.Context, retainedQuote quote.RetainedPegoutQuote) error {
-	pegoutQuote, err := useCase.getQuote(ctx, retainedQuote)
-	if err != nil {
-		return err
-	}
-	receipt, err := useCase.validateQuote(ctx, retainedQuote, pegoutQuote)
-	if err != nil {
-		return err
-	}
-
-	useCase.btcWalletMutex.Lock()
-	defer useCase.btcWalletMutex.Unlock()
-	if err = useCase.revalidateRetainedQuote(ctx, retainedQuote); err != nil {
-		return err
-	}
-	if err = useCase.validateBalance(ctx, retainedQuote, pegoutQuote); err != nil {
-		return err
-	}
-
-	retainedQuote, err = useCase.performSendPegout(ctx, retainedQuote, pegoutQuote, receipt)
-	return useCase.processSendPegoutResult(ctx, retainedQuote, pegoutQuote, err)
-}
-
 func (useCase *SendPegoutUseCase) processSendPegoutResult(
 	ctx context.Context,
 	retainedQuote quote.RetainedPegoutQuote,
@@ -194,16 +171,6 @@ func (useCase *SendPegoutUseCase) processSendPegoutResult(
 		return usecases.WrapUseCaseErrorArgs(usecases.SendPegoutId, err, usecases.ErrorArg("quoteHash", retainedQuote.QuoteHash))
 	}
 	return nil
-}
-
-func (useCase *SendPegoutUseCase) getQuote(ctx context.Context, retainedQuote quote.RetainedPegoutQuote) (*quote.PegoutQuote, error) {
-	pegoutQuote, err := useCase.quoteRepository.GetQuote(ctx, retainedQuote.QuoteHash)
-	if err != nil {
-		return nil, useCase.publishErrorEvent(ctx, retainedQuote, quote.PegoutQuote{}, err, true)
-	} else if pegoutQuote == nil {
-		return nil, useCase.publishErrorEvent(ctx, retainedQuote, quote.PegoutQuote{}, usecases.QuoteNotFoundError, false)
-	}
-	return pegoutQuote, nil
 }
 
 func (useCase *SendPegoutUseCase) loadEncodedEscrowQuote(ctx context.Context, retainedQuote quote.RetainedPegoutQuote) (*quote.PegoutQuote, error) {
@@ -272,42 +239,6 @@ func (useCase *SendPegoutUseCase) publishErrorEvent(
 		})
 	}
 	return wrappedError
-}
-
-func (useCase *SendPegoutUseCase) validateQuote(
-	ctx context.Context,
-	retainedQuote quote.RetainedPegoutQuote,
-	pegoutQuote *quote.PegoutQuote,
-) (blockchain.TransactionReceipt, error) {
-	var err error
-	var chainHeight uint64
-	var receipt blockchain.TransactionReceipt
-	var block blockchain.BlockInfo
-	var completed bool
-
-	if chainHeight, err = useCase.rpc.Rsk.GetHeight(ctx); err != nil {
-		return blockchain.TransactionReceipt{}, useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, err, true)
-	}
-
-	if receipt, err = useCase.rpc.Rsk.GetTransactionReceipt(ctx, retainedQuote.UserRskTxHash); err != nil {
-		return blockchain.TransactionReceipt{}, useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, err, true)
-	} else if chainHeight-receipt.BlockNumber < uint64(pegoutQuote.DepositConfirmations) {
-		return blockchain.TransactionReceipt{}, useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, usecases.NoEnoughConfirmationsError, true)
-	} else if err = useCase.validateDepositEvent(receipt, &retainedQuote, pegoutQuote); err != nil {
-		retainedQuote.UserRskTxHash = receipt.TransactionHash
-		return blockchain.TransactionReceipt{}, useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, err, false)
-	} else if block, err = useCase.rpc.Rsk.GetBlockByHash(ctx, receipt.BlockHash); err != nil {
-		return blockchain.TransactionReceipt{}, useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, err, true)
-	} else if pegoutQuote.ExpireTime().Before(block.Timestamp) || uint64(pegoutQuote.ExpireBlock) <= block.Number {
-		return blockchain.TransactionReceipt{}, useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, usecases.ExpiredQuoteError, false)
-	}
-
-	if completed, err = useCase.contracts.PegOut.IsPegOutQuoteCompleted(retainedQuote.QuoteHash); err != nil {
-		return blockchain.TransactionReceipt{}, useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, err, true)
-	} else if completed {
-		return blockchain.TransactionReceipt{}, useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, fmt.Errorf("quote %s was already completed", retainedQuote.QuoteHash), false)
-	}
-	return receipt, nil
 }
 
 func (useCase *SendPegoutUseCase) performSendPegout(
@@ -423,21 +354,6 @@ func (useCase *SendPegoutUseCase) revalidateRetainedQuote(ctx context.Context, r
 		return useCase.publishErrorEvent(ctx, retainedQuote, quote.PegoutQuote{}, usecases.QuoteNotFoundError, false)
 	} else if dbQuote.State != retainedQuote.State || dbQuote.UserRskTxHash != retainedQuote.UserRskTxHash {
 		return useCase.publishErrorEvent(ctx, retainedQuote, quote.PegoutQuote{}, usecases.WrongStateError, true)
-	}
-	return nil
-}
-
-func (useCase *SendPegoutUseCase) validateDepositEvent(
-	receipt blockchain.TransactionReceipt,
-	retainedQuote *quote.RetainedPegoutQuote,
-	pegoutQuote *quote.PegoutQuote,
-) error {
-	depositEvent, err := useCase.depositParser(receipt, retainedQuote.QuoteHash, pegoutQuote.LbcAddress)
-	if err != nil {
-		return err
-	} else if depositEvent.Log.Amount.Cmp(pegoutQuote.Total()) < 0 {
-		retainedQuote.UserRskTxHash = receipt.TransactionHash
-		return usecases.InsufficientAmountError
 	}
 	return nil
 }
