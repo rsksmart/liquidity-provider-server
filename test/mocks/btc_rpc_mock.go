@@ -48,6 +48,11 @@ func (m *BtcRpcMock) EncodeAddress(addressBytes []byte) (string, error) {
 	return args.String(0), args.Error(1)
 }
 
+func (m *BtcRpcMock) OutputScriptToAddress(script []byte) (string, error) {
+	args := m.Called(script)
+	return args.String(0), args.Error(1)
+}
+
 func (m *BtcRpcMock) GetPartialMerkleTree(hash string) ([]byte, error) {
 	args := m.Called(hash)
 	return args.Get(0).([]byte), args.Error(1)

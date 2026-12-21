@@ -111,6 +111,13 @@ func (api *MempoolSpaceApi) EncodeAddress(addressBytes []byte) (string, error) {
 	return bitcoin.EncodeAddress(addressBytes, api.config)
 }
 
+func (api *MempoolSpaceApi) OutputScriptToAddress(script []byte) (string, error) {
+	if err := api.validateNetwork(); err != nil {
+		return "", err
+	}
+	return bitcoin.OutputScriptToAddress(script, api.config)
+}
+
 func (api *MempoolSpaceApi) EncodeBase58CheckPayload(payload []byte) (string, error) {
 	if err := api.validateNetwork(); err != nil {
 		return "", err

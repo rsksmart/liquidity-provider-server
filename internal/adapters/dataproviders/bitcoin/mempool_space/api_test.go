@@ -95,6 +95,26 @@ func TestMempoolSpaceApi_DecodeAddress(t *testing.T) {
 	}
 }
 
+func TestMempoolSpaceApi_OutputScriptToAddress_UsesBtcNetworkSetting(t *testing.T) {
+	// If this breaks, the LPS pays an address of another network than the one in BTC_NETWORK, and
+	// the wallet cannot pay it.
+	script, err := hex.DecodeString("0014751e76e8199196d454941c45d1b3a323f1433bd6")
+	require.NoError(t, err)
+	mainnet := mempool_space.NewMempoolSpaceApi(&mocks.HttpClientMock{}, &chaincfg.MainNetParams, mainnetUrl)
+	testnet := mempool_space.NewMempoolSpaceApi(&mocks.HttpClientMock{}, &chaincfg.TestNet3Params, testnetUrl)
+	mainnetAddress, err := mainnet.OutputScriptToAddress(script)
+	require.NoError(t, err)
+	testnetAddress, err := testnet.OutputScriptToAddress(script)
+	require.NoError(t, err)
+	assert.Equal(t, "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", mainnetAddress)
+	assert.Equal(t, "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx", testnetAddress)
+
+	regtest := mempool_space.NewMempoolSpaceApi(&mocks.HttpClientMock{}, &chaincfg.RegressionNetParams, regtestUrl)
+	regtestAddress, err := regtest.OutputScriptToAddress(script)
+	require.ErrorContains(t, err, "unsupported network")
+	assert.Empty(t, regtestAddress)
+}
+
 func TestMempoolSpaceApi_EncodeBase58CheckPayload(t *testing.T) {
 	t.Run("encodes every checksummed payload", func(t *testing.T) {
 		api := mempool_space.NewMempoolSpaceApi(&mocks.HttpClientMock{}, &chaincfg.MainNetParams, mainnetUrl)

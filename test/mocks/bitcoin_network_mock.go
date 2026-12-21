@@ -913,6 +913,62 @@ func (_c *BitcoinNetworkMock_NetworkName_Call) RunAndReturn(run func() string) *
 	return _c
 }
 
+// OutputScriptToAddress provides a mock function with given fields: script
+func (_m *BitcoinNetworkMock) OutputScriptToAddress(script []byte) (string, error) {
+	ret := _m.Called(script)
+
+	if len(ret) == 0 {
+		panic("no return value specified for OutputScriptToAddress")
+	}
+
+	var r0 string
+	var r1 error
+	if rf, ok := ret.Get(0).(func([]byte) (string, error)); ok {
+		return rf(script)
+	}
+	if rf, ok := ret.Get(0).(func([]byte) string); ok {
+		r0 = rf(script)
+	} else {
+		r0 = ret.Get(0).(string)
+	}
+
+	if rf, ok := ret.Get(1).(func([]byte) error); ok {
+		r1 = rf(script)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// BitcoinNetworkMock_OutputScriptToAddress_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'OutputScriptToAddress'
+type BitcoinNetworkMock_OutputScriptToAddress_Call struct {
+	*mock.Call
+}
+
+// OutputScriptToAddress is a helper method to define mock.On call
+//   - script []byte
+func (_e *BitcoinNetworkMock_Expecter) OutputScriptToAddress(script interface{}) *BitcoinNetworkMock_OutputScriptToAddress_Call {
+	return &BitcoinNetworkMock_OutputScriptToAddress_Call{Call: _e.mock.On("OutputScriptToAddress", script)}
+}
+
+func (_c *BitcoinNetworkMock_OutputScriptToAddress_Call) Run(run func(script []byte)) *BitcoinNetworkMock_OutputScriptToAddress_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].([]byte))
+	})
+	return _c
+}
+
+func (_c *BitcoinNetworkMock_OutputScriptToAddress_Call) Return(_a0 string, _a1 error) *BitcoinNetworkMock_OutputScriptToAddress_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *BitcoinNetworkMock_OutputScriptToAddress_Call) RunAndReturn(run func([]byte) (string, error)) *BitcoinNetworkMock_OutputScriptToAddress_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ValidateAddress provides a mock function with given fields: address
 func (_m *BitcoinNetworkMock) ValidateAddress(address string) error {
 	ret := _m.Called(address)

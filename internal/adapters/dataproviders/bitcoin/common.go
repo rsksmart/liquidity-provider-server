@@ -12,6 +12,7 @@ import (
 	"github.com/btcsuite/btcd/btcutil/bloom"
 	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/chaincfg/chainhash"
+	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
 	"github.com/rsksmart/liquidity-provider-server/internal/adapters/dataproviders/bitcoin/btcclient"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities"
@@ -38,6 +39,28 @@ func DecodeAddress(address string) ([]byte, error) {
 		return decodeAddressBech32(address)
 	}
 	return nil, blockchain.BtcAddressNotSupportedError
+}
+
+// supportedOutputScriptClasses are the script types whose address pays back to the same script.
+// ExtractPkScriptAddrs also gives addresses for other types, for example the P2PKH address for a
+// bare public key, and paying that address would not pay the script.
+var supportedOutputScriptClasses = []txscript.ScriptClass{
+	txscript.PubKeyHashTy,
+	txscript.ScriptHashTy,
+	txscript.WitnessV0PubKeyHashTy,
+	txscript.WitnessV0ScriptHashTy,
+	txscript.WitnessV1TaprootTy,
+}
+
+func OutputScriptToAddress(script []byte, params *chaincfg.Params) (string, error) {
+	class, addresses, _, err := txscript.ExtractPkScriptAddrs(script, params)
+	if err != nil {
+		return "", err
+	}
+	if !slices.Contains(supportedOutputScriptClasses, class) || len(addresses) != 1 {
+		return "", blockchain.BtcAddressNotSupportedError
+	}
+	return addresses[0].EncodeAddress(), nil
 }
 
 func EncodeAddress(addressBytes []byte, params *chaincfg.Params) (string, error) {
