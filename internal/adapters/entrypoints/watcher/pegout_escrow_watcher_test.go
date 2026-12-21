@@ -192,12 +192,12 @@ func newEscrowScanFixtures(t *testing.T) (
 
 func foreignPegOutRequest() blockchain.PegOutRequested {
 	return blockchain.PegOutRequested{
-		RequestHash:        escrowWatcherRequestHash,
-		RefundAddress:      "0x1111111111111111111111111111111111111111",
-		Amount:             entities.NewWei(1_000_000),
-		DestinationAddress: []byte{0x01, 0x02},
-		TxHash:             "0xreqtx",
-		BlockNumber:        50,
+		RequestHash:       escrowWatcherRequestHash,
+		RefundAddress:     "0x1111111111111111111111111111111111111111",
+		Amount:            entities.NewWei(1_000_000),
+		DestinationScript: []byte{0x01, 0x02},
+		TxHash:            "0xreqtx",
+		BlockNumber:       50,
 	}
 }
 
