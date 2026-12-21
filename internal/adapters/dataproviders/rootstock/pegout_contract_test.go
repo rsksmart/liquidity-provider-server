@@ -54,7 +54,7 @@ var parsedPegoutQuote = bindings.QuotesPegOutQuote{
 	CallFee:               big.NewInt(1),
 	PenaltyFee:            big.NewInt(2),
 	Nonce:                 3,
-	DepositAddress:        []byte{111, 211, 208, 46, 217, 53, 0, 241, 222, 67, 83, 58, 58, 11, 192, 246, 63, 2, 142, 48, 246},
+	DepositScript:         []byte{111, 211, 208, 46, 217, 53, 0, 241, 222, 67, 83, 58, 58, 11, 192, 246, 63, 2, 142, 48, 246},
 	Value:                 big.NewInt(11),
 	AgreementTimestamp:    10,
 	DepositDateLimit:      5,
@@ -639,7 +639,7 @@ func TestPegoutContractImpl_ValidatePegout(t *testing.T) {
 			ExpireBlock:           6,
 			DepositConfirmations:  7,
 			TransferConfirmations: 8,
-			DepositAddress:        []byte{1},
+			DepositScript:         []byte{1},
 			BtcRefundAddress:      []byte{1},
 			LpBtcAddress:          []byte{1},
 		}
