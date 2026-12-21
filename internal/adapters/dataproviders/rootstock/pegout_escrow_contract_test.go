@@ -2,6 +2,7 @@ package rootstock_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/hex"
 	"math"
 	"math/big"
@@ -9,9 +10,12 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+	geth "github.com/ethereum/go-ethereum/core/types"
 	"github.com/rsksmart/liquidity-provider-server/internal/adapters/dataproviders/rootstock"
 	pegoutBindings "github.com/rsksmart/liquidity-provider-server/internal/adapters/dataproviders/rootstock/bindings/pegout"
 	escrowBindings "github.com/rsksmart/liquidity-provider-server/internal/adapters/dataproviders/rootstock/bindings/pegout_escrow"
+	"github.com/rsksmart/liquidity-provider-server/internal/entities"
+	"github.com/rsksmart/liquidity-provider-server/internal/entities/blockchain"
 	"github.com/rsksmart/liquidity-provider-server/test"
 	"github.com/rsksmart/liquidity-provider-server/test/rootstocktest"
 	"github.com/stretchr/testify/assert"
@@ -100,4 +104,47 @@ func TestPegOutEscrowContractImpl_GetPegOutQuote_QuoteHashUsesStoredQuote(t *tes
 	assert.Equal(t, hex.EncodeToString(hash[:]), quoteHash)
 	escrowMock.Caller.AssertExpectations(t)
 	pegoutMock.Caller.AssertExpectations(t)
+}
+
+func TestPegOutEscrowContractImpl_GetPegOutRequestedEvents_ReturnsRequestAsEmitted(t *testing.T) {
+	// If this breaks, the watcher records a request that differs from the one the user made, and the LP
+	// claims it under a wrong hash or amount, or misses it.
+	escrowAbi, err := escrowBindings.PegOutEscrowContractMetaData.ParseABI()
+	require.NoError(t, err)
+	event := escrowAbi.Events["PegOutRequested"]
+	requestHash := common.HexToHash("aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899")
+	refundAddress := common.HexToAddress(test.AnyRskAddress)
+	destinationScript, err := hex.DecodeString("0014751e76e8199196d454941c45d1b3a323f1433bd6")
+	require.NoError(t, err)
+	data, err := event.Inputs.NonIndexed().Pack(destinationScript)
+	require.NoError(t, err)
+	logs := []geth.Log{{
+		TxHash:      common.Hash{7},
+		BlockNumber: 10,
+		Topics: []common.Hash{
+			event.ID,
+			requestHash,
+			common.BytesToHash(refundAddress.Bytes()),
+			common.BigToHash(big.NewInt(1_000_000)),
+		},
+		Data: data,
+	}}
+
+	contractMock := rootstocktest.NewBoundContractMock()
+	binding := escrowBindings.NewPegOutEscrowContract()
+	escrow := rootstock.NewPegOutEscrowContractImpl(rootstocktest.DummyClient, test.AnyAddress, contractMock.Contract, nil, rootstock.RetryParams{}, time.Duration(1), binding, rootstocktest.Abis)
+	var from, to uint64 = 5, 20
+	contractMock.Filterer.EXPECT().FilterLogs(mock.Anything, mock.MatchedBy(filterMatchFunc(from, to))).Return(logs, nil).Once()
+
+	result, err := escrow.GetPegOutRequestedEvents(context.Background(), from, &to)
+	require.NoError(t, err)
+	assert.Equal(t, []blockchain.PegOutRequested{{
+		RequestHash:       "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899",
+		RefundAddress:     refundAddress.String(),
+		Amount:            entities.NewWei(1_000_000),
+		DestinationScript: destinationScript,
+		TxHash:            common.Hash{7}.String(),
+		BlockNumber:       10,
+	}}, result)
+	contractMock.Filterer.AssertExpectations(t)
 }
