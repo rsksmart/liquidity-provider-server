@@ -97,9 +97,10 @@ func TestSendPegoutUseCase_Run_PaysOnlyWithEnoughTimeForConfirmations(t *testing
 func TestSendPegoutUseCase_Run_CountsFeeAndWatcherBlocksOnTopOfConfirmations(t *testing.T) {
 	// If the risk check counted too few Bitcoin blocks, the LPS would expect the refund sooner than it
 	// comes, and it would pay peg-outs whose refund comes after the user can take the refund. In
-	// btcBlocks, (minimumEstimatedConfirmations - 1) is for a fee that confirms later than the next
-	// block, and the last 1 is the refund watcher's block. With 90 minutes left, the LPS refuses every
-	// case, so the refusal error shows the risk.
+	// btcBlocks, the wallet prices the fee to confirm within minimumEstimatedConfirmations blocks. The
+	// block that includes the payment is its first confirmation, and the refund needs at least that
+	// one, so only the rest of the confirmations come after it. The last 1 is the refund watcher's
+	// block. With 90 minutes left, the LPS refuses every case, so the refusal error shows the risk.
 	timeLeft := 90 * time.Minute
 	timeForBlocks := timeLeft - testFixedRefundDelay
 	// The LPS setting is 2. The test also runs with 3. Only a value other than 2 shows that the risk
@@ -111,7 +112,7 @@ func TestSendPegoutUseCase_Run_CountsFeeAndWatcherBlocksOnTopOfConfirmations(t *
 				f.minimumEstimatedConfirmations = configuredMinimumEstimatedConfirmations
 				err := runSendRiskCheck(t, f, false)
 				require.ErrorIs(t, err, usecases.PegoutTooCloseToExpiryError)
-				btcBlocks := uint64(transferConfirmations) + (configuredMinimumEstimatedConfirmations - 1) + 1
+				btcBlocks := configuredMinimumEstimatedConfirmations + (max(uint64(transferConfirmations), 1) - 1) + 1
 				assert.Contains(t, err.Error(), fmt.Sprintf("risk %g,", quote.ProbabilityBitcoinBlocksNotMinedWithin(btcBlocks, timeForBlocks)))
 			})
 		}
