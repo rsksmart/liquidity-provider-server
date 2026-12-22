@@ -1278,7 +1278,8 @@ type escrowSendRiskFixture struct {
 	lockCall        *mock.Call
 }
 
-func newEscrowSendRiskFixture(escrowQuote quote.PegoutQuote) *escrowSendRiskFixture {
+// earlierPayment is optional: leave it out when the wallet has no earlier payment for the quote.
+func newEscrowSendRiskFixture(escrowQuote quote.PegoutQuote, earlierPayment ...blockchain.BitcoinWalletPayment) *escrowSendRiskFixture {
 	retained, _ := escrowSendPegoutQuotes()
 	f := &escrowSendRiskFixture{
 		retained:        retained,
@@ -1298,7 +1299,11 @@ func newEscrowSendRiskFixture(escrowQuote quote.PegoutQuote) *escrowSendRiskFixt
 	f.lockCall = f.mutex.On("Lock").Return().Once()
 	f.mutex.On("Unlock").Return().Once()
 	f.pegoutContract.EXPECT().PausedStatus().Return(blockchain.PauseStatus{IsPaused: false}, nil)
-	f.btcWallet.EXPECT().FindPaymentWithOpReturn(escrowSendPegoutDestination, escrowQuote.Value, mock.Anything).Return(blockchain.BitcoinWalletPayment{}, false, nil).Once()
+	payment, found := blockchain.BitcoinWalletPayment{}, false
+	if len(earlierPayment) > 0 {
+		payment, found = earlierPayment[0], true
+	}
+	f.btcWallet.EXPECT().FindPaymentWithOpReturn(escrowSendPegoutDestination, escrowQuote.Value, mock.Anything).Return(payment, found, nil).Once()
 	return f
 }
 
@@ -1386,6 +1391,36 @@ func TestSendPegoutUseCase_Run_NeverSendsWhenRefundIsLikelyLate(t *testing.T) {
 	require.ErrorIs(t, err, usecases.NonRecoverableError)
 	assert.Contains(t, err.Error(), f.retained.QuoteHash)
 	assert.Regexp(t, `risk [0-9.e-]+, deadline 2026-01-01T12:30:00Z, limit 0\.001`, err.Error())
+	f.assertExpectations(t)
+}
+
+func TestSendPegoutUseCase_Run_RecordsEarlierPaymentBeforeRiskCheck(t *testing.T) {
+	// The wallet sent the BTC, but the database did not save the payment. The use case must find
+	// the payment in the wallet and save the quote as SendPegoutSucceeded, so the refund watcher
+	// refunds the LP. The quote is 30 minutes from its deadline, too close to send. So if the risk
+	// check ran before the payment search, it would save the quote as SendPegoutFailed. The refund
+	// watcher ignores failed quotes, and the LP would lose the BTC it sent.
+	_, escrowQuote := escrowSendPegoutQuotes()
+	escrowQuote.ExpireDate = uint32(escrowSendLatestBlock().Timestamp.Add(30 * time.Minute).Unix())
+	escrowQuote.ExpireBlock = uint32(escrowSendLatestBlock().Number) + 60
+	payment := blockchain.BitcoinWalletPayment{Hash: "earlierbtctx", Fee: entities.NewWei(300), Confirmations: 2}
+	f := newEscrowSendRiskFixture(escrowQuote, payment)
+	// Only the risk check reads this block. In the correct order it does not run, so the call is
+	// optional. In the wrong order it runs, and the test fails on the saved state.
+	f.rsk.On("GetBlockByNumber", mock.Anything, (*big.Int)(nil)).Return(escrowSendLatestBlock(), nil).Maybe()
+	f.quoteRepository.EXPECT().GetPegoutCreationData(test.AnyCtx, f.retained.QuoteHash).Return(quote.PegoutCreationDataZeroValue()).Once()
+	recorded := f.retained
+	recorded.LpBtcTxHash = payment.Hash
+	recorded.SendPegoutBtcFee = payment.Fee
+	recorded.State = quote.PegoutStateSendPegoutSucceeded
+	f.quoteRepository.EXPECT().UpdateRetainedQuote(test.AnyCtx, recorded).Return(nil).Once()
+	f.eventBus.On("Publish", mock.MatchedBy(func(event quote.PegoutBtcSentToUserEvent) bool {
+		return assert.ObjectsAreEqual(recorded, event.RetainedQuote) && event.Error == nil
+	})).Return().Once()
+
+	err := f.useCase().Run(context.Background(), f.retained)
+
+	require.NoError(t, err)
 	f.assertExpectations(t)
 }
 
