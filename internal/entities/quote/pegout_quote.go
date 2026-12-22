@@ -109,6 +109,14 @@ func (quote *PegoutQuote) IsExpired() bool {
 	return time.Now().After(quote.ExpireTime())
 }
 
+// RefundConfirmations returns the Bitcoin confirmations the LP's payment needs before the LPS tries
+// the refund. The contract accepts the refund when the payment has TransferConfirmations, which the
+// configuration can set to 0. But the refund also needs a Merkle proof that the payment is in a
+// block, and that proof exists only from the 1st confirmation. So the result is at least 1.
+func (quote *PegoutQuote) RefundConfirmations() uint64 {
+	return max(uint64(quote.TransferConfirmations), 1)
+}
+
 func GetCreationBlock(pegoutConfig liquidity_provider.PegoutConfiguration, pegoutQuote PegoutQuote) uint64 {
 	return utils.SafeSub(uint64(pegoutQuote.ExpireBlock), pegoutConfig.ExpireBlocks)
 }
