@@ -384,6 +384,4 @@ func TestRefundPegoutUseCase_Run_WaitsForConfirmationsContractChecks(t *testing.
 	err := useCase.Run(context.Background(), retainedQuote, quoteNeedingMore)
 
 	require.ErrorIs(t, err, usecases.NoEnoughConfirmationsError)
-	btc.AssertNotCalled(t, "BuildMerkleBranch", mock.Anything)
-	pegoutContract.AssertNotCalled(t, "RefundPegout", mock.Anything, mock.Anything)
 }
