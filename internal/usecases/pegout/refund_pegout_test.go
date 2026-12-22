@@ -385,3 +385,22 @@ func TestRefundPegoutUseCase_Run_WaitsForConfirmationsContractChecks(t *testing.
 
 	require.ErrorIs(t, err, usecases.NoEnoughConfirmationsError)
 }
+
+func TestRefundPegoutUseCase_Run_WaitsForOneConfirmationWhenQuoteRequiresNone(t *testing.T) {
+	// The configuration can set a quote's TransferConfirmations to 0. An unmined payment has no
+	// Merkle proof, so the refund must wait for the 1st confirmation instead of calling
+	// BuildMerkleBranch on every block until the payment is mined.
+	btc := new(mocks.BtcRpcMock)
+	btc.On("GetTransactionInfo", retainedQuote.LpBtcTxHash).Return(blockchain.BitcoinTransactionInformation{Confirmations: 0}, nil).Once()
+	pegoutContract := new(mocks.PegoutContractMock)
+	pegoutContract.EXPECT().PausedStatus().Return(blockchain.PauseStatus{IsPaused: false}, nil)
+	useCase := pegout.NewRefundPegoutUseCase(new(mocks.PegoutQuoteRepositoryMock), blockchain.RskContracts{PegOut: pegoutContract},
+		new(mocks.EventBusMock), blockchain.Rpc{Btc: btc}, new(mocks.MutexMock))
+	quoteRequiringNone := pegoutQuote
+	quoteRequiringNone.TransferConfirmations = 0
+
+	err := useCase.Run(context.Background(), retainedQuote, quoteRequiringNone)
+
+	require.ErrorIs(t, err, usecases.NoEnoughConfirmationsError)
+	btc.AssertExpectations(t)
+}

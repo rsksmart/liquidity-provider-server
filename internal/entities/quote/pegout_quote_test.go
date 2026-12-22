@@ -121,6 +121,19 @@ func TestPegoutQuote_IsExpired(t *testing.T) {
 	})
 }
 
+func TestPegoutQuote_RefundConfirmations(t *testing.T) {
+	// A refund needs a Merkle proof, which exists only for a mined payment, so 0 becomes 1.
+	cases := test.Table[uint16, uint64]{
+		{Value: 0, Result: 1},
+		{Value: 1, Result: 1},
+		{Value: 7, Result: 7},
+	}
+	test.RunTable(t, cases, func(transferConfirmations uint16) uint64 {
+		pegoutQuote := quote.PegoutQuote{TransferConfirmations: transferConfirmations}
+		return pegoutQuote.RefundConfirmations()
+	})
+}
+
 func TestGetCreationBlock(t *testing.T) {
 	pegoutConfig := liquidity_provider.PegoutConfiguration{
 		ExpireBlocks: 40,

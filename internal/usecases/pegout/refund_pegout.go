@@ -171,8 +171,8 @@ func (useCase *RefundPegoutUseCase) validateBtcTransaction(
 		return useCase.publishErrorEvent(ctx, retainedQuote, err, true)
 	}
 	// The contract checks the quote's own confirmation count at refund, which can differ from the
-	// LPS setting, so the refund waits for that count.
-	if txInfo.Confirmations < uint64(pegoutQuote.TransferConfirmations) {
+	// LPS setting, so the refund waits for that count, and for at least one confirmation.
+	if txInfo.Confirmations < pegoutQuote.RefundConfirmations() {
 		return useCase.publishErrorEvent(ctx, retainedQuote, usecases.NoEnoughConfirmationsError, true)
 	}
 	return nil

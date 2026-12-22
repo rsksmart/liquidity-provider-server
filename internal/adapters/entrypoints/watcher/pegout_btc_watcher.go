@@ -164,8 +164,8 @@ func (watcher *PegoutBtcTransferWatcher) GetCurrentBlock() *big.Int {
 }
 
 // validateQuote waits for the quote's own confirmation count, because that is the count the
-// contract checks at refund.
+// contract checks at refund, and for at least one confirmation.
 func (watcher *PegoutBtcTransferWatcher) validateQuote(watchedQuote quote.WatchedPegoutQuote, tx blockchain.BitcoinTransactionInformation) bool {
 	return watchedQuote.RetainedQuote.State == quote.PegoutStateSendPegoutSucceeded &&
-		tx.Confirmations >= uint64(watchedQuote.PegoutQuote.TransferConfirmations)
+		tx.Confirmations >= watchedQuote.PegoutQuote.RefundConfirmations()
 }
