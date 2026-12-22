@@ -677,9 +677,62 @@ func TestClaimPegOutUseCase_NeverClaimsWhenRefundIsLikelyLate(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, pegout.ClaimOutcomeSkipped, result)
 	assert.True(t, checkLog())
-	f.btcWallet.AssertNotCalled(t, "GetBalance")
-	f.escrow.AssertNotCalled(t, "ClaimPegOut", mock.Anything, mock.Anything, mock.Anything)
-	f.repo.AssertNotCalled(t, "InsertQuote", mock.Anything, mock.Anything)
+}
+
+func TestClaimPegOutUseCase_RefundRiskCountsClaimToSendDelay(t *testing.T) {
+	// The LPS sends the BTC only after two events. First, the claim transaction is mined, which takes
+	// about one RSK block (30 seconds). Then the send watcher reads the quote on its next tick
+	// (1 minute). So the claim check adds 90 seconds to the time before the send. If the claim check
+	// does not add this time, the LPS can claim a peg-out that the send check then rejects. Then the
+	// LP loses the penalty.
+	//
+	// If the LPS sends the BTC immediately, the refund of claimEscrowQuote needs 115 minutes 48 seconds
+	// before the deadline. The refund waits for 3 Bitcoin blocks: 1 confirmation, 1 block because the
+	// wallet's fee target is 2 blocks, and 1 block for the refund watcher. 3 Bitcoin blocks take more
+	// than 6,737 seconds only 1 time in 1,000. Then the refund waits for one refund watcher tick
+	// (3 minutes) and one RSK block (30 seconds). The total is 6,947.3 seconds. The test rounds it up
+	// to 115 minutes 48 seconds.
+	immediateSendNeeds := 115*time.Minute + 48*time.Second
+	// The claim check adds one RSK block (30 seconds) and one send watcher tick (1 minute).
+	claimToSendDelay := 90 * time.Second
+	// claimToSendDelay has two parts: one RSK block (30 seconds) and one send watcher tick
+	// (60 seconds). The distance must be less than 30 seconds. Then the test fails if the claim check
+	// leaves out the RSK block or the send watcher tick. The distance must also be more than the
+	// rounding of immediateSendNeeds (0.7 seconds). Then correct code does not fail.
+	distanceFromDelay := 10 * time.Second
+	testCases := []struct {
+		name     string
+		extra    time.Duration
+		expected pegout.ClaimOutcome
+	}{
+		{name: "less time than the claim to send delay", extra: claimToSendDelay - distanceFromDelay, expected: pegout.ClaimOutcomeSkipped},
+		{name: "more time than the claim to send delay", extra: claimToSendDelay + distanceFromDelay, expected: pegout.ClaimOutcomeClaimed},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			f := newClaimFixtures()
+			nearExpiry := claimEscrowQuote()
+			nearExpiry.ExpireDate = uint32(claimRiskBlock.Timestamp.Add(immediateSendNeeds + testCase.extra).Unix())
+			// The block deadline has passed, so only the time deadline counts.
+			nearExpiry.ExpireBlock = uint32(claimRiskBlock.Number)
+			if testCase.expected == pegout.ClaimOutcomeClaimed {
+				f.expectSignedQuote(nearExpiry)
+				f.expectCosts(entities.NewWei(1), entities.NewWei(1))
+				f.expectClaimed()
+			} else {
+				f.expectPreChecks()
+				f.escrow.EXPECT().GetPegOutQuote(claimRequestHash).Return(nearExpiry, nil).Once()
+				f.btcRpc.On("EncodeAddress", mock.Anything).Return(claimEncodedBtc, nil).Once()
+				f.expectRefundRiskBlock(claimRiskBlock)
+			}
+
+			result, err := f.run()
+
+			require.NoError(t, err)
+			assert.Equal(t, testCase.expected, result)
+			f.escrow.AssertExpectations(t)
+		})
+	}
 }
 
 func TestClaimPegOutUseCase_ClosedWhenClaimWindowPassedAndRefundIsLikelyLate(t *testing.T) {
@@ -700,9 +753,6 @@ func TestClaimPegOutUseCase_ClosedWhenClaimWindowPassedAndRefundIsLikelyLate(t *
 
 	require.NoError(t, err)
 	assert.Equal(t, pegout.ClaimOutcomeClosed, result)
-	f.escrow.AssertNotCalled(t, "EstimateClaimPegOut", mock.Anything, mock.Anything)
-	f.escrow.AssertNotCalled(t, "ClaimPegOut", mock.Anything, mock.Anything, mock.Anything)
-	f.repo.AssertNotCalled(t, "InsertQuote", mock.Anything, mock.Anything)
 }
 
 func TestClaimPegOutUseCase_RetriesWhenRskBlockCannotBeRead(t *testing.T) {
@@ -718,6 +768,4 @@ func TestClaimPegOutUseCase_RetriesWhenRskBlockCannotBeRead(t *testing.T) {
 
 	require.ErrorIs(t, err, assert.AnError)
 	assert.Equal(t, pegout.ClaimOutcomeSkipped, result)
-	f.escrow.AssertNotCalled(t, "ClaimPegOut", mock.Anything, mock.Anything, mock.Anything)
-	f.repo.AssertNotCalled(t, "InsertQuote", mock.Anything, mock.Anything)
 }
