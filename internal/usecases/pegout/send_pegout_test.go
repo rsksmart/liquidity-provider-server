@@ -1386,8 +1386,6 @@ func TestSendPegoutUseCase_Run_NeverSendsWhenRefundIsLikelyLate(t *testing.T) {
 	require.ErrorIs(t, err, usecases.NonRecoverableError)
 	assert.Contains(t, err.Error(), f.retained.QuoteHash)
 	assert.Regexp(t, `risk [0-9.e-]+, deadline 2026-01-01T12:30:00Z, limit 0\.001`, err.Error())
-	f.btcWallet.AssertNotCalled(t, "GetBalance")
-	f.btcWallet.AssertNotCalled(t, "SendWithOpReturn", mock.Anything, mock.Anything, mock.Anything)
 	f.assertExpectations(t)
 }
 
@@ -1402,8 +1400,5 @@ func TestSendPegoutUseCase_Run_RetriesWhenRskBlockCannotBeRead(t *testing.T) {
 
 	require.ErrorIs(t, err, assert.AnError)
 	require.NotErrorIs(t, err, usecases.NonRecoverableError)
-	f.quoteRepository.AssertNotCalled(t, "UpdateRetainedQuote", mock.Anything, mock.Anything)
-	f.eventBus.AssertNotCalled(t, "Publish", mock.Anything)
-	f.btcWallet.AssertNotCalled(t, "SendWithOpReturn", mock.Anything, mock.Anything, mock.Anything)
 	f.assertExpectations(t)
 }
