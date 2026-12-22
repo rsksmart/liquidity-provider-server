@@ -60,10 +60,10 @@ func refundRiskAt(
 	now := latestBlock.Timestamp
 	deadline := userRefundDeadline(pegoutQuote, latestBlock)
 
-	// After the payment is sent, the refund needs the confirmations the contract checks, plus one
-	// block because the wallet's fee may confirm one block later than the first, plus one block for
-	// the refund watcher. The order of the sum keeps it from going below zero.
-	btcBlocksBeforeRefund := uint64(pegoutQuote.TransferConfirmations) + minimumEstimatedConfirmations + refundWatcherExtraBtcBlocks - 1
+	// The wallet prices the fee to confirm within minimumEstimatedConfirmations blocks. The block that
+	// includes the payment is its first confirmation, so the rest of the confirmations come after it.
+	blocksAfterFirstConfirmation := pegoutQuote.RefundConfirmations() - 1
+	btcBlocksBeforeRefund := minimumEstimatedConfirmations + blocksAfterFirstConfirmation + refundWatcherExtraBtcBlocks
 	// Once the blocks are there, the refund still waits for one watcher tick and one RSK block.
 	fixedRefundDelay := refundWatcherInterval + liquidity_provider.AvgRskBlockTimeSec*time.Second
 	timeBeforeDeadline := deadline.Sub(now) - fixedRefundDelay
