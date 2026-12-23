@@ -122,9 +122,6 @@ func (useCase *ClaimPegOutUseCase) prepareClaim(
 	if err != nil {
 		return quote.PegoutQuote{}, nil, false, err
 	}
-	if err = useCase.checkRefundRisk(ctx, requestHash, pegoutQuote); err != nil {
-		return quote.PegoutQuote{}, nil, false, err
-	}
 	skip, err := useCase.checkCapacity(ctx, requestHash, pegoutQuote)
 	if err != nil || skip {
 		return quote.PegoutQuote{}, nil, skip, err
@@ -371,6 +368,12 @@ func (useCase *ClaimPegOutUseCase) performClaim(
 
 	skip, err := useCase.checkClaimRecorded(ctx, requestHash, quoteHash)
 	if err != nil || skip {
+		return false, err
+	}
+	// The wait for the lock can be long, and claimToSendDelay does not include it. So the risk check
+	// runs after the lock. It runs before the pending claim is recorded, so a declined request leaves
+	// no record.
+	if err = useCase.checkRefundRisk(ctx, requestHash, pegoutQuote); err != nil {
 		return false, err
 	}
 	// Once the claim mines the LP owes the BTC, so it is recorded before it is sent.
