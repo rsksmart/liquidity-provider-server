@@ -1,57 +1,82 @@
-package pegout
+package pegout_test
 
 import (
+	"context"
 	"fmt"
 	"math/big"
 	"testing"
 	"time"
 
 	"github.com/rsksmart/liquidity-provider-server/internal/entities"
-	"github.com/rsksmart/liquidity-provider-server/internal/entities/blockchain"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/liquidity_provider"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities/quote"
+	"github.com/rsksmart/liquidity-provider-server/internal/usecases"
+	"github.com/rsksmart/liquidity-provider-server/test"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
-const (
-	testRefundWatcherInterval         = 3 * time.Minute
-	testMinimumEstimatedConfirmations = 2
-	testCurrentBlock                  = 10_000
-	// The measured rounding error in these tests is below 1e-15. The tolerance is far above it and
-	// far below the 0.001 risk limit.
-	riskRoundingTolerance = 1e-12
-)
+// The refund waits this long after the Bitcoin blocks are mined, so this time is not available for
+// the blocks.
+const testFixedRefundDelay = refundWatcherInterval + liquidity_provider.AvgRskBlockTimeSec*time.Second
 
-// After the Bitcoin blocks are mined, the refund still waits for one refund watcher tick
-// (3 minutes) and for one RSK block to include the refund transaction (30 seconds).
-const testFixedRefundDelay = testRefundWatcherInterval + liquidity_provider.AvgRskBlockTimeSec*time.Second
-
-var testLatestBlock = blockchain.BlockInfo{
-	Number:    testCurrentBlock,
-	Timestamp: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC),
-}
-
-// riskTestQuote returns a 1 BTC peg-out with a 0.001 BTC call fee and a 0.01 BTC penalty, so its
-// limit is the fixed 1 in 1,000. Its block deadline has passed, so only the time deadline counts.
+// riskTestQuote uses 1 BTC, a 0.001 BTC call fee and a 0.01 BTC penalty, which give the capped
+// limit of 1 in 1000. The block deadline is the latest block, so only the time deadline
+// counts.
 func riskTestQuote(transferConfirmations uint16, timeLeft time.Duration) quote.PegoutQuote {
-	return quote.PegoutQuote{
-		Value:                 entities.NewWei(1_000_000_000_000_000_000),
-		CallFee:               entities.NewWei(1_000_000_000_000_000),
-		PenaltyFee:            entities.NewWei(10_000_000_000_000_000),
-		TransferConfirmations: transferConfirmations,
-		ExpireDate:            uint32(testLatestBlock.Timestamp.Add(timeLeft).Unix()),
-		ExpireBlock:           testCurrentBlock,
+	_, escrowQuote := escrowSendPegoutQuotes()
+	escrowQuote.Value = entities.SatoshiToWei(100_000_000)
+	escrowQuote.CallFee = entities.SatoshiToWei(100_000)
+	escrowQuote.PenaltyFee = entities.SatoshiToWei(1_000_000)
+	escrowQuote.TransferConfirmations = transferConfirmations
+	escrowQuote.ExpireDate = uint32(escrowSendLatestBlock().Timestamp.Add(timeLeft).Unix())
+	escrowQuote.ExpireBlock = uint32(escrowSendLatestBlock().Number)
+	return escrowQuote
+}
+
+// runSendRiskCheck runs SendPegoutUseCase.Run and stops it right after the refund risk check. When
+// the check passes, the wallet reports no BTC, so the use case returns NoLiquidityError before it
+// sends anything. A check that decides differently from expectPayment makes a mock call that the
+// test does not expect, and the test fails.
+func runSendRiskCheck(t *testing.T, f *escrowSendRiskFixture, expectPayment bool) error {
+	t.Helper()
+	f.rsk.On("GetBlockByNumber", mock.Anything, (*big.Int)(nil)).Return(escrowSendLatestBlock(), nil).Once()
+	if expectPayment {
+		f.btcWallet.On("GetBalance").Return(entities.NewWei(0), nil).Once()
+	} else {
+		failed := f.retained
+		failed.State = quote.PegoutStateSendPegoutFailed
+		f.quoteRepository.EXPECT().UpdateRetainedQuote(test.AnyCtx, failed).Return(nil).Once()
+		f.eventBus.On("Publish", mock.AnythingOfType("quote.PegoutBtcSentToUserEvent")).Return().Once()
 	}
+
+	err := f.useCase().Run(context.Background(), f.retained)
+
+	f.assertExpectations(t)
+	return err
 }
 
-func riskAt(pegoutQuote quote.PegoutQuote) refundRisk {
-	return refundRiskAt(testLatestBlock, pegoutQuote, testRefundWatcherInterval, testMinimumEstimatedConfirmations)
+func assertRiskCheckAllowsPayment(t *testing.T, escrowQuote quote.PegoutQuote) {
+	t.Helper()
+	err := runSendRiskCheck(t, newEscrowSendRiskFixture(escrowQuote), true)
+	require.ErrorIs(t, err, usecases.NoLiquidityError)
 }
 
-func TestRefundRiskAt_PaysOnlyWithEnoughTimeForConfirmations(t *testing.T) {
-	// These are the time limits operators see. Any change to the formula, the extra blocks or the
-	// fixed delay that moves the moment the LPS stops paying makes this test fail. Each case is the
-	// first whole minute of time left at which the risk drops below 1 in 1,000.
+// assertRiskCheckRefusesPayment returns the refusal error text, where callers check the risk, the
+// deadline and the limit. A comma follows the risk and the deadline, and a period follows the
+// limit. Each check ends with that character, so "limit 0.001" does not match a longer number such
+// as 0.0011.
+func assertRiskCheckRefusesPayment(t *testing.T, escrowQuote quote.PegoutQuote) string {
+	t.Helper()
+	err := runSendRiskCheck(t, newEscrowSendRiskFixture(escrowQuote), false)
+	require.ErrorIs(t, err, usecases.PegoutTooCloseToExpiryError)
+	return err.Error()
+}
+
+func TestSendPegoutUseCase_Run_PaysOnlyWithEnoughTimeForConfirmations(t *testing.T) {
+	// Each case is the first whole minute of time left at which the risk drops below 1 in 1000.
+	// Operators see these limits, so a change that moves them must be deliberate.
 	cases := []struct {
 		transferConfirmations uint16
 		minutesNeeded         int
@@ -63,113 +88,118 @@ func TestRefundRiskAt_PaysOnlyWithEnoughTimeForConfirmations(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(fmt.Sprintf("%d confirmations", c.transferConfirmations), func(t *testing.T) {
-			enoughTime := riskAt(riskTestQuote(c.transferConfirmations, time.Duration(c.minutesNeeded)*time.Minute))
-			oneMinuteShort := riskAt(riskTestQuote(c.transferConfirmations, time.Duration(c.minutesNeeded-1)*time.Minute))
-			assert.True(t, enoughTime.Acceptable())
-			assert.False(t, oneMinuteShort.Acceptable())
+			assertRiskCheckAllowsPayment(t, riskTestQuote(c.transferConfirmations, time.Duration(c.minutesNeeded)*time.Minute))
+			assertRiskCheckRefusesPayment(t, riskTestQuote(c.transferConfirmations, time.Duration(c.minutesNeeded-1)*time.Minute))
 		})
 	}
 }
 
-func TestRefundRiskAt_CountsFeeAndWatcherBlocksOnTopOfConfirmations(t *testing.T) {
-	// If the fee block or the watcher block were missing, or the fee block ignored the wallet's fee
-	// target, the LPS would think it has more time than it has and would pay peg-outs whose refund
-	// comes after the user can take the refund. Blocks counted: the quote's confirmations, plus
-	// (fee target - 1) blocks for a fee that may confirm late, plus 1 block for the refund watcher.
-	timeLeft := 2 * time.Hour
+func TestSendPegoutUseCase_Run_CountsFeeAndWatcherBlocksOnTopOfConfirmations(t *testing.T) {
+	// If the risk check counted too few Bitcoin blocks, the LPS would expect the refund sooner than it
+	// comes, and it would pay peg-outs whose refund comes after the user can take the refund. In
+	// btcBlocks, (minimumEstimatedConfirmations - 1) is for a fee that confirms later than the next
+	// block, and the last 1 is the refund watcher's block. With 90 minutes left, the LPS refuses every
+	// case, so the refusal error shows the risk.
+	timeLeft := 90 * time.Minute
 	timeForBlocks := timeLeft - testFixedRefundDelay
-	for _, minimumEstimatedConfirmations := range []uint64{2, 3} {
+	// The LPS setting is 2. The test also runs with 3. Only a value other than 2 shows that the risk
+	// check uses the configured value and not a fixed 2.
+	for _, configuredMinimumEstimatedConfirmations := range []uint64{minimumEstimatedConfirmations, 3} {
 		for _, transferConfirmations := range []uint16{0, 1, 6} {
-			pegoutQuote := riskTestQuote(transferConfirmations, timeLeft)
-			risk := refundRiskAt(testLatestBlock, pegoutQuote, testRefundWatcherInterval, minimumEstimatedConfirmations)
-			btcBlocks := uint64(transferConfirmations) + (minimumEstimatedConfirmations - 1) + 1
-			expected := quote.ProbabilityBitcoinBlocksNotMinedWithin(btcBlocks, timeForBlocks)
-			assert.InDelta(t, expected, risk.risk, riskRoundingTolerance,
-				"fee target %d, confirmations %d", minimumEstimatedConfirmations, transferConfirmations)
+			t.Run(fmt.Sprintf("fee target %d, confirmations %d", configuredMinimumEstimatedConfirmations, transferConfirmations), func(t *testing.T) {
+				f := newEscrowSendRiskFixture(riskTestQuote(transferConfirmations, timeLeft))
+				f.minimumEstimatedConfirmations = configuredMinimumEstimatedConfirmations
+				err := runSendRiskCheck(t, f, false)
+				require.ErrorIs(t, err, usecases.PegoutTooCloseToExpiryError)
+				btcBlocks := uint64(transferConfirmations) + (configuredMinimumEstimatedConfirmations - 1) + 1
+				assert.Contains(t, err.Error(), fmt.Sprintf("risk %g,", quote.ProbabilityBitcoinBlocksNotMinedWithin(btcBlocks, timeForBlocks)))
+			})
 		}
 	}
 }
 
-func TestRefundRiskAt_UsesConfirmationsContractChecks(t *testing.T) {
+func TestSendPegoutUseCase_Run_UsesConfirmationsContractChecks(t *testing.T) {
 	// The contract checks the quote's confirmation count at refund. Using any other count would
-	// compute the risk for the wrong number of blocks.
+	// compute the risk for the wrong number of blocks. 140 minutes is enough for 2 confirmations
+	// (135 minutes) and not enough for 3 (152 minutes).
 	timeLeft := 140 * time.Minute
-	assert.True(t, riskAt(riskTestQuote(2, timeLeft)).Acceptable())
-	assert.False(t, riskAt(riskTestQuote(3, timeLeft)).Acceptable())
+	assertRiskCheckAllowsPayment(t, riskTestQuote(2, timeLeft))
+	assertRiskCheckRefusesPayment(t, riskTestQuote(3, timeLeft))
 }
 
-func TestRefundRiskAt_NeverPaysWhenRefundCannotLandBeforeDeadline(t *testing.T) {
+func TestSendPegoutUseCase_Run_NeverPaysWhenRefundCannotLandBeforeDeadline(t *testing.T) {
 	// Close to or after the deadline, the refund cannot land in time whatever Bitcoin does, so the
-	// LPS must never pay.
+	// LPS must never pay. When the time left is only the fixed refund delay, no time is left for the
+	// Bitcoin blocks.
 	for _, timeLeft := range []time.Duration{-time.Hour, 0, testFixedRefundDelay} {
-		risk := riskAt(riskTestQuote(2, timeLeft))
-		assert.InDelta(t, 1.0, risk.risk, 0)
-		assert.False(t, risk.Acceptable())
+		t.Run(fmt.Sprintf("%s left", timeLeft), func(t *testing.T) {
+			assert.Contains(t, assertRiskCheckRefusesPayment(t, riskTestQuote(2, timeLeft)), "risk 1,")
+		})
 	}
 }
 
-func TestRefundRiskAt_DeadlineIsWhenUserRefundOpens(t *testing.T) {
+func TestSendPegoutUseCase_Run_DeadlineIsWhenUserRefundOpens(t *testing.T) {
 	// The user refund opens only after both the time and the block deadline. An earlier deadline
-	// refuses safe peg-outs; a later one pays unsafe ones.
+	// refuses safe peg-outs; a later one pays unsafe ones. Each case leaves too little time, so the
+	// refusal error shows the deadline. The latest block is at 2026-01-01 12:00:00 UTC.
+	latest := escrowSendLatestBlock()
 	t.Run("180 blocks left and time deadline in 60 minutes gives 90 minutes", func(t *testing.T) {
-		pegoutQuote := riskTestQuote(2, 60*time.Minute)
-		pegoutQuote.ExpireBlock = testCurrentBlock + 180
-		assert.WithinDuration(t, testLatestBlock.Timestamp.Add(90*time.Minute), riskAt(pegoutQuote).deadline, 0)
+		escrowQuote := riskTestQuote(2, 60*time.Minute)
+		escrowQuote.ExpireBlock = uint32(latest.Number) + 180
+		assert.Contains(t, assertRiskCheckRefusesPayment(t, escrowQuote), "deadline 2026-01-01T13:30:00Z,")
 	})
 	t.Run("0 blocks left and time deadline in 3 hours gives 3 hours", func(t *testing.T) {
-		pegoutQuote := riskTestQuote(2, 3*time.Hour)
-		assert.WithinDuration(t, testLatestBlock.Timestamp.Add(3*time.Hour), riskAt(pegoutQuote).deadline, 0)
+		escrowQuote := riskTestQuote(6, 3*time.Hour)
+		assert.Contains(t, assertRiskCheckRefusesPayment(t, escrowQuote), "deadline 2026-01-01T15:00:00Z,")
 	})
 	t.Run("block deadline already passed is ignored", func(t *testing.T) {
-		pegoutQuote := riskTestQuote(2, 3*time.Hour)
-		pegoutQuote.ExpireBlock = testCurrentBlock - 100
-		assert.WithinDuration(t, testLatestBlock.Timestamp.Add(3*time.Hour), riskAt(pegoutQuote).deadline, 0)
+		escrowQuote := riskTestQuote(6, 3*time.Hour)
+		escrowQuote.ExpireBlock = uint32(latest.Number) - 100
+		assert.Contains(t, assertRiskCheckRefusesPayment(t, escrowQuote), "deadline 2026-01-01T15:00:00Z,")
 	})
 }
 
-func TestRefundRiskAt_PaysWhileEitherDeadlineIsStillFar(t *testing.T) {
+func TestSendPegoutUseCase_Run_PaysWhileEitherDeadlineIsStillFar(t *testing.T) {
 	// One deadline far away keeps the user refund closed, so the LP's BTC is still safe. Checking
 	// only the time deadline would refuse peg-outs the block deadline still protects.
-	t.Run("time deadline passed but many blocks left is acceptable", func(t *testing.T) {
-		pegoutQuote := riskTestQuote(2, -time.Hour)
-		pegoutQuote.ExpireBlock = testCurrentBlock + 3_000
-		assert.True(t, riskAt(pegoutQuote).Acceptable())
+	latest := escrowSendLatestBlock()
+	t.Run("time deadline passed but many blocks left pays", func(t *testing.T) {
+		escrowQuote := riskTestQuote(2, -time.Hour)
+		escrowQuote.ExpireBlock = uint32(latest.Number) + 3_000
+		assertRiskCheckAllowsPayment(t, escrowQuote)
 	})
-	t.Run("blocks passed but much time left is acceptable", func(t *testing.T) {
-		assert.True(t, riskAt(riskTestQuote(2, 24*time.Hour)).Acceptable())
+	t.Run("blocks passed but much time left pays", func(t *testing.T) {
+		assertRiskCheckAllowsPayment(t, riskTestQuote(2, 24*time.Hour))
 	})
-	t.Run("both close is not acceptable", func(t *testing.T) {
-		pegoutQuote := riskTestQuote(2, 30*time.Minute)
-		pegoutQuote.ExpireBlock = testCurrentBlock + 60
-		assert.False(t, riskAt(pegoutQuote).Acceptable())
+	t.Run("both close refuses", func(t *testing.T) {
+		escrowQuote := riskTestQuote(2, 30*time.Minute)
+		escrowQuote.ExpireBlock = uint32(latest.Number) + 60
+		assertRiskCheckRefusesPayment(t, escrowQuote)
 	})
 }
 
-func TestRefundRisk_RefusesAtExactlyLimit(t *testing.T) {
-	// The rule is "below the limit": a risk equal to the limit is not paid.
-	assert.False(t, refundRisk{risk: 0.001, limit: 0.001}.Acceptable())
-	assert.True(t, refundRisk{risk: 0.000999, limit: 0.001}.Acceptable())
-}
-
-func TestPegoutRiskLimit(t *testing.T) {
-	// The limit protects large peg-outs more, because the LP loses more when one is late, and never
-	// accepts more than 1 in 1,000.
-	oneBtc := new(big.Int).Exp(big.NewInt(10), big.NewInt(18), nil)
-	btc := func(thousandths int64) *entities.Wei {
-		return entities.NewBigWei(new(big.Int).Div(new(big.Int).Mul(oneBtc, big.NewInt(thousandths)), big.NewInt(1000)))
-	}
-	t.Run("small peg-outs are capped at 1 in 1,000", func(t *testing.T) {
+func TestSendPegoutUseCase_Run_LimitProtectsLargePegoutsMore(t *testing.T) {
+	// The LP loses more when a large peg-out is late, so the limit is lower for large peg-outs. It
+	// never accepts more than 1 in 1000.
+	t.Run("small peg-outs are capped at 1 in 1000", func(t *testing.T) {
 		// 1 BTC, 0.001 BTC fee, 0.01 BTC penalty: (0.001 + 0.01) / (0.001 + 0.01 + 1) is about
 		// 0.0109, above the cap.
-		pegoutQuote := quote.PegoutQuote{Value: btc(1_000), CallFee: btc(1), PenaltyFee: btc(10)}
-		assert.InDelta(t, maxPegoutLateRisk, pegoutRiskLimit(pegoutQuote), 0)
+		assert.Contains(t, assertRiskCheckRefusesPayment(t, riskTestQuote(2, 30*time.Minute)), "limit 0.001.")
 	})
 	t.Run("larger peg-outs need lower risk", func(t *testing.T) {
-		// 100 BTC with the same fee and penalty: about 1.1 in 10,000.
-		pegoutQuote := quote.PegoutQuote{Value: btc(100_000), CallFee: btc(1), PenaltyFee: btc(10)}
-		assert.InDelta(t, 0.011/100.011, pegoutRiskLimit(pegoutQuote), riskRoundingTolerance)
+		// With 140 minutes left, the 1 BTC peg-out pays. 100 BTC with the same fee and penalty has a
+		// limit of (0.001 + 0.01) / (0.001 + 0.01 + 100) = 11 / 100011, about 1.1 in 10000, so the
+		// same time is not enough.
+		assertRiskCheckAllowsPayment(t, riskTestQuote(2, 140*time.Minute))
+		large := riskTestQuote(2, 140*time.Minute)
+		large.Value = entities.SatoshiToWei(10_000_000_000)
+		assert.Contains(t, assertRiskCheckRefusesPayment(t, large), fmt.Sprintf("limit %g.", 11.0/100011.0))
 	})
-	t.Run("no amounts refuses everything", func(t *testing.T) {
-		assert.InDelta(t, 0.0, pegoutRiskLimit(quote.PegoutQuote{}), 0)
+	t.Run("0 amounts refuses even with a day left", func(t *testing.T) {
+		empty := riskTestQuote(2, 24*time.Hour)
+		empty.Value = entities.NewWei(0)
+		empty.CallFee = entities.NewWei(0)
+		empty.PenaltyFee = entities.NewWei(0)
+		assertRiskCheckRefusesPayment(t, empty)
 	})
 }

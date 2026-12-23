@@ -1276,6 +1276,9 @@ type escrowSendRiskFixture struct {
 	btcRpc          *mocks.BtcRpcMock
 	mutex           *mocks.MutexMock
 	lockCall        *mock.Call
+	// minimumEstimatedConfirmations is the wallet's fee target. Only a test that must show that the
+	// use case uses the configured value changes it.
+	minimumEstimatedConfirmations uint64
 }
 
 // earlierPayment is optional: leave it out when the wallet has no earlier payment for the quote.
@@ -1291,6 +1294,8 @@ func newEscrowSendRiskFixture(escrowQuote quote.PegoutQuote, earlierPayment ...b
 		escrow:          new(mocks.PegOutEscrowContractMock),
 		btcRpc:          new(mocks.BtcRpcMock),
 		mutex:           new(mocks.MutexMock),
+
+		minimumEstimatedConfirmations: minimumEstimatedConfirmations,
 	}
 	f.escrow.EXPECT().GetPegOutQuote(retained.QuoteHash).Return(escrowQuote, nil).Once()
 	f.escrow.EXPECT().GetPegOutState(retained.QuoteHash).Return(blockchain.EscrowedPegOutStateClaimed, nil).Once()
@@ -1317,7 +1322,7 @@ func (f *escrowSendRiskFixture) useCase() *pegout.SendPegoutUseCase {
 		f.mutex,
 		rootstock.ParseDepositEventByQuoteHash,
 		refundWatcherInterval,
-		minimumEstimatedConfirmations,
+		f.minimumEstimatedConfirmations,
 	)
 }
 
