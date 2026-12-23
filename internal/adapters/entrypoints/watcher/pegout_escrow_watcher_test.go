@@ -109,6 +109,32 @@ func TestPegoutEscrowWatcher_KeepsSkippedRequest(t *testing.T) {
 	f.repository.AssertNotCalled(t, "DeleteCandidate", mock.Anything, mock.Anything)
 	assert.Len(t, f.watcher.GetCandidates(), 1)
 }
+func TestPegoutEscrowWatcher_DropsDeclinedRequest(t *testing.T) {
+	// The claim use case declines a request when the LP's refund would likely come too late. The risk
+	// only grows with time, so a later try would decline the request again. The watcher must delete
+	// the request from the database and from its list. Then the watcher does not try the request on
+	// the next tick or after a restart.
+	f := newEscrowWatcherFixtures()
+	f.expectNotPaused()
+	f.escrow.EXPECT().GetPegOutState(escrowWatcherRequestHash).Return(blockchain.EscrowedPegOutStateRequested, nil).Once()
+	f.lp.On("RskAddress").Return(escrowWatcherLpAddress)
+	f.escrow.EXPECT().RestrictedUntil(escrowWatcherLpAddress).Return(uint64(0), nil).Once()
+	latestBlock := blockchain.BlockInfo{Number: 1_000, Timestamp: time.Unix(1_700_000_000, 0)}
+	// The deadline is 30 minutes after the latest block. The refund needs about 2 hours, so the claim
+	// use case declines the request.
+	nearDeadline := quote.PegoutQuote{
+		TransferConfirmations: 1,
+		ExpireDate:            uint32(latestBlock.Timestamp.Add(30 * time.Minute).Unix()),
+		ExpireBlock:           uint32(latestBlock.Number),
+	}
+	f.escrow.EXPECT().GetPegOutQuote(escrowWatcherRequestHash).Return(nearDeadline, nil).Once()
+	f.rskRpc.EXPECT().GetBlockByNumber(mock.Anything, mock.Anything).Return(latestBlock, nil).Once()
+	f.repository.EXPECT().DeleteCandidate(mock.Anything, escrowWatcherRequestHash).Return(nil).Once()
+
+	require.NoError(t, f.watcher.Prepare(context.Background()))
+	f.repository.AssertExpectations(t)
+	assert.Empty(t, f.watcher.GetCandidates())
+}
 
 func TestPegoutEscrowWatcher_KeepsRequestOnClaimError(t *testing.T) {
 	f := newEscrowWatcherFixtures()
