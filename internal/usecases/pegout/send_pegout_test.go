@@ -325,6 +325,7 @@ func TestSendPegoutUseCase_Run_EscrowScriptWithoutAddressIsSavedAsFailed(t *test
 	retained, escrowQuote := escrowSendPegoutQuotes()
 	escrow := mocks.NewPegOutEscrowContractMock(t)
 	escrow.EXPECT().GetPegOutQuote(retained.QuoteHash).Return(escrowQuote, nil).Once()
+	escrow.EXPECT().GetPegOutState(retained.QuoteHash).Return(blockchain.EscrowedPegOutStateClaimed, nil).Once()
 	btcRpc := new(mocks.BtcRpcMock)
 	btcRpc.On("OutputScriptToAddress", escrowSendPegoutScriptBytes(t)).Return("", blockchain.BtcAddressNotSupportedError).Once()
 	pegoutContract := new(mocks.PegoutContractMock)
@@ -363,6 +364,69 @@ func TestSendPegoutUseCase_Run_EscrowScriptWithoutAddressIsSavedAsFailed(t *test
 	eventBus.AssertExpectations(t)
 	btcWallet.AssertNotCalled(t, "FindPaymentWithOpReturn", mock.Anything, mock.Anything, mock.Anything)
 	btcWallet.AssertNotCalled(t, "SendWithOpReturn", mock.Anything, mock.Anything, mock.Anything)
+}
+
+func TestSendPegoutUseCase_Run_AlreadySettledQuoteIsNotPaid(t *testing.T) {
+	// The escrow returns a settled quote with every field empty. If the state is not checked first, the empty
+	// script fails the conversion, and the quote is saved as failed for an unsupported address.
+	retained, _ := escrowSendPegoutQuotes()
+	failedQuote := retained
+	failedQuote.State = quote.PegoutStateSendPegoutFailed
+	cases := []struct {
+		name          string
+		state         blockchain.EscrowedPegOutState
+		expectedError error
+		failed        bool
+	}{
+		{name: "refunded peg-out is saved as failed because the user has the money back", state: blockchain.EscrowedPegOutStateRefunded, expectedError: pegout.EscrowRefundedError, failed: true},
+		{name: "fulfilled peg-out keeps its state because the LP already paid it", state: blockchain.EscrowedPegOutStateFulfilled, expectedError: usecases.WrongStateError, failed: false},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			escrow := mocks.NewPegOutEscrowContractMock(t)
+			escrow.EXPECT().GetPegOutQuote(retained.QuoteHash).Return(quote.PegoutQuote{}, nil).Once()
+			escrow.EXPECT().GetPegOutState(retained.QuoteHash).Return(testCase.state, nil).Once()
+			pegoutContract := new(mocks.PegoutContractMock)
+			pegoutContract.EXPECT().PausedStatus().Return(blockchain.PauseStatus{IsPaused: false}, nil)
+			btcRpc := new(mocks.BtcRpcMock)
+			btcWallet := new(mocks.BitcoinWalletMock)
+			quoteRepository := mocks.NewPegoutQuoteRepositoryMock(t)
+			eventBus := new(mocks.EventBusMock)
+			if testCase.failed {
+				quoteRepository.EXPECT().UpdateRetainedQuote(test.AnyCtx, failedQuote).Return(nil).Once()
+				eventBus.On("Publish", mock.MatchedBy(func(event quote.PegoutBtcSentToUserEvent) bool {
+					return assert.ObjectsAreEqual(failedQuote, event.RetainedQuote) &&
+						assert.ObjectsAreEqual(quote.PegoutQuote{}, event.PegoutQuote) &&
+						assert.ObjectsAreEqual(quote.PegoutCreationDataZeroValue(), event.CreationData) &&
+						errors.Is(event.Error, testCase.expectedError) &&
+						errors.Is(event.Error, usecases.NonRecoverableError)
+				})).Return().Once()
+			}
+			useCase := pegout.NewSendPegoutUseCase(
+				btcWallet,
+				quoteRepository,
+				blockchain.Rpc{Btc: btcRpc},
+				eventBus,
+				blockchain.RskContracts{PegOut: pegoutContract, PegOutEscrow: escrow},
+				new(mocks.MutexMock),
+				rootstock.ParseDepositEventByQuoteHash,
+				refundWatcherInterval,
+				minimumEstimatedConfirmations,
+			)
+
+			err := useCase.Run(context.Background(), retained)
+
+			require.ErrorIs(t, err, testCase.expectedError)
+			assert.Equal(t, testCase.failed, errors.Is(err, usecases.NonRecoverableError))
+			eventBus.AssertExpectations(t)
+			if !testCase.failed {
+				eventBus.AssertNotCalled(t, "Publish", mock.Anything)
+			}
+			btcRpc.AssertNotCalled(t, "OutputScriptToAddress", mock.Anything)
+			btcWallet.AssertNotCalled(t, "FindPaymentWithOpReturn", mock.Anything, mock.Anything, mock.Anything)
+			btcWallet.AssertNotCalled(t, "SendWithOpReturn", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
 }
 
 func TestSendPegoutUseCase_Run_EscrowFailedSendIsSavedAsFailed(t *testing.T) {

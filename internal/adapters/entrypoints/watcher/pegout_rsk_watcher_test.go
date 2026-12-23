@@ -242,6 +242,7 @@ func TestPegoutRskDepositWatcher_SendClaimed_NonRecoverableError(t *testing.T) {
 	f.rskRpc.EXPECT().GetHeight(mock.Anything).Return(uint64(1), nil).Once()
 	f.pegoutContract.EXPECT().PausedStatus().Return(blockchain.PauseStatus{IsPaused: false}, nil).Once()
 	f.escrow.EXPECT().GetPegOutQuote(retainedQuote.QuoteHash).Return(invalidQuote, nil).Once()
+	f.escrow.EXPECT().GetPegOutState(retainedQuote.QuoteHash).Return(blockchain.EscrowedPegOutStateClaimed, nil).Once()
 	f.quoteRepository.EXPECT().UpdateRetainedQuote(mock.Anything, mock.MatchedBy(func(q quote.RetainedPegoutQuote) bool {
 		return q.State == quote.PegoutStateSendPegoutFailed
 	})).Return(nil).Once()

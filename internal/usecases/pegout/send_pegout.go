@@ -16,7 +16,10 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-var ConflictedPaymentError = errors.New("the payment conflicts with a mined transaction and can never confirm")
+var (
+	ConflictedPaymentError = errors.New("the payment conflicts with a mined transaction and can never confirm")
+	EscrowRefundedError    = errors.New("the escrow already refunded the peg-out to the user")
+)
 
 type DepositParser = func(receipt blockchain.TransactionReceipt, quoteHash string, lbcAddress string) (blockchain.ParsedLog[quote.PegoutDeposit], error)
 
@@ -74,14 +77,11 @@ func (useCase *SendPegoutUseCase) isEscrowClaimPath(retainedQuote quote.Retained
 }
 
 func (useCase *SendPegoutUseCase) runEscrowClaim(ctx context.Context, retainedQuote quote.RetainedPegoutQuote) error {
-	loaded, err := useCase.loadEncodedEscrowQuote(ctx, retainedQuote)
+	loaded, err := useCase.loadClaimedEscrowQuote(ctx, retainedQuote)
 	if err != nil {
 		return err
 	}
 	pegoutQuote := &loaded.pegoutQuote
-	if err = useCase.validateEscrowClaimed(ctx, retainedQuote, pegoutQuote); err != nil {
-		return err
-	}
 
 	useCase.btcWalletMutex.Lock()
 	defer useCase.btcWalletMutex.Unlock()
@@ -174,10 +174,15 @@ func (useCase *SendPegoutUseCase) processSendPegoutResult(
 	return nil
 }
 
-func (useCase *SendPegoutUseCase) loadEncodedEscrowQuote(ctx context.Context, retainedQuote quote.RetainedPegoutQuote) (escrowQuote, error) {
+func (useCase *SendPegoutUseCase) loadClaimedEscrowQuote(ctx context.Context, retainedQuote quote.RetainedPegoutQuote) (escrowQuote, error) {
 	pegoutQuote, err := useCase.contracts.PegOutEscrow.GetPegOutQuote(retainedQuote.QuoteHash)
 	if err != nil {
 		return escrowQuote{}, useCase.publishErrorEvent(ctx, retainedQuote, quote.PegoutQuote{}, err, true)
+	}
+	// The escrow deletes the quote when it settles a peg-out and then returns it with every field empty,
+	// so the state is checked before the empty script can fail the conversion.
+	if err = useCase.validateEscrowClaimed(ctx, retainedQuote, &pegoutQuote); err != nil {
+		return escrowQuote{}, err
 	}
 	destination, err := destinationAddress(useCase.rpc.Btc, pegoutQuote.DepositScript)
 	if err != nil {
@@ -195,10 +200,14 @@ func (useCase *SendPegoutUseCase) validateEscrowClaimed(
 	if err != nil {
 		return useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, err, true)
 	}
-	if state != blockchain.EscrowedPegOutStateClaimed {
+	switch state {
+	case blockchain.EscrowedPegOutStateClaimed:
+		return nil
+	case blockchain.EscrowedPegOutStateRefunded:
+		return useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, EscrowRefundedError, false)
+	default:
 		return useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, usecases.WrongStateError, true)
 	}
-	return nil
 }
 
 func (useCase *SendPegoutUseCase) publishErrorEvent(
