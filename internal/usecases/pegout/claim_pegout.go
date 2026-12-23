@@ -22,9 +22,15 @@ const (
 	ClaimOutcomeSkipped ClaimOutcome = iota
 	ClaimOutcomeClaimed
 	ClaimOutcomeClosed
+	// ClaimOutcomeDeclined means that the request is still open, but the LPS will not claim it. The
+	// claim watcher removes the request from its list, so the LPS does not check it again.
+	ClaimOutcomeDeclined
 )
 
-var errRequestClosed = errors.New("peg-out request is no longer open")
+var (
+	errRequestClosed = errors.New("peg-out request is no longer open")
+	errClaimDeclined = errors.New("peg-out claim declined")
+)
 
 type ClaimPegOutUseCase struct {
 	contracts                     blockchain.RskContracts
@@ -70,6 +76,8 @@ func (useCase *ClaimPegOutUseCase) Run(ctx context.Context, candidate blockchain
 	switch {
 	case errors.Is(err, errRequestClosed):
 		return ClaimOutcomeClosed, nil
+	case errors.Is(err, errClaimDeclined):
+		return ClaimOutcomeDeclined, nil
 	case err != nil:
 		return ClaimOutcomeSkipped, err
 	case claimed:
@@ -114,11 +122,10 @@ func (useCase *ClaimPegOutUseCase) prepareClaim(
 	if err != nil {
 		return quote.PegoutQuote{}, nil, false, err
 	}
-	skip, err := useCase.shouldSkipForRefundRisk(ctx, requestHash, pegoutQuote)
-	if err != nil || skip {
-		return quote.PegoutQuote{}, nil, skip, err
+	if err = useCase.checkRefundRisk(ctx, requestHash, pegoutQuote); err != nil {
+		return quote.PegoutQuote{}, nil, false, err
 	}
-	skip, err = useCase.checkCapacity(ctx, requestHash, pegoutQuote)
+	skip, err := useCase.checkCapacity(ctx, requestHash, pegoutQuote)
 	if err != nil || skip {
 		return quote.PegoutQuote{}, nil, skip, err
 	}
@@ -137,13 +144,15 @@ func (useCase *ClaimPegOutUseCase) prepareClaim(
 	return pegoutQuote, signature, false, nil
 }
 
-// shouldSkipForRefundRisk does not claim a peg-out the LP could likely not be refunded for in time.
-// Claiming it would either lose the penalty, if the LPS then refuses to send the BTC, or risk the
-// BTC itself. Skipping leaves the peg-out open for another LP.
-func (useCase *ClaimPegOutUseCase) shouldSkipForRefundRisk(ctx context.Context, requestHash string, pegoutQuote quote.PegoutQuote) (bool, error) {
+// checkRefundRisk declines a peg-out the LP could likely not be refunded for in time. Claiming it
+// would either lose the penalty, if the LPS then refuses to send the BTC, or risk the BTC itself.
+// Declining leaves the peg-out open for another LP. The deadline does not change and time only moves
+// forward, so the risk only grows. A later check would give the same answer, so the LPS declines the
+// claim and does not check the request again.
+func (useCase *ClaimPegOutUseCase) checkRefundRisk(ctx context.Context, requestHash string, pegoutQuote quote.PegoutQuote) error {
 	latestBlock, err := useCase.rpc.Rsk.GetBlockByNumber(ctx, nil)
 	if err != nil {
-		return false, usecases.WrapUseCaseError(usecases.ClaimPegoutId, err)
+		return usecases.WrapUseCaseError(usecases.ClaimPegoutId, err)
 	}
 	// The BTC is sent only after the claim transaction is mined, in about one RSK block, and the send
 	// watcher then picks the quote up on its next tick. Without this time, a peg-out claimed close to
@@ -151,16 +160,10 @@ func (useCase *ClaimPegOutUseCase) shouldSkipForRefundRisk(ctx context.Context, 
 	claimToSendDelay := liquidity_provider.AvgRskBlockTimeSec*time.Second + useCase.sendWatcherInterval
 	risk := refundRiskAt(latestBlock, pegoutQuote, claimToSendDelay, useCase.refundWatcherInterval, useCase.minimumEstimatedConfirmations)
 	if risk.Acceptable() {
-		return false, nil
+		return nil
 	}
-	// A skipped request stays in the claim watcher's list. The gas estimate, which also detects a
-	// closed claim window, does not run after a skip, so the window is checked here.
-	if useCase.claimWindowClosed(latestBlock, pegoutQuote) {
-		log.Info(LogClaimPegoutWindowClosed(requestHash))
-		return false, errRequestClosed
-	}
-	log.Info(LogClaimPegoutRefundRiskSkip(requestHash, risk.risk, risk.deadline, risk.limit))
-	return true, nil
+	log.Info(LogClaimPegoutRefundRiskDecline(requestHash, risk.risk, risk.deadline, risk.limit))
+	return errClaimDeclined
 }
 
 func (useCase *ClaimPegOutUseCase) checkAlreadyClaimed(ctx context.Context, requestHash string) (bool, error) {

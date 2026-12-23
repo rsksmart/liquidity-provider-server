@@ -657,8 +657,9 @@ func TestClaimPegOutUseCase_ClaimsWhenRefundIsLikelyOnTime(t *testing.T) {
 
 func TestClaimPegOutUseCase_NeverClaimsWhenRefundIsLikelyLate(t *testing.T) {
 	// Claiming a peg-out the LP could likely not be refunded for in time loses the penalty, if the
-	// LPS then refuses to send, or the BTC, if it sends. Skipping leaves it open for another LP, and
-	// the log tells the operator why.
+	// LPS then refuses to send, or the BTC, if it sends. Declining leaves it open for another LP, and
+	// the log tells the operator why. The risk only grows with time, so the outcome tells the claim
+	// watcher to remove the request from its list.
 	f := newClaimFixtures()
 	nearExpiry := claimEscrowQuote()
 	// 116 minutes is the least time an immediate send needs for 1 confirmation. The claim must also
@@ -671,11 +672,11 @@ func TestClaimPegOutUseCase_NeverClaimsWhenRefundIsLikelyLate(t *testing.T) {
 	f.btcRpc.On("EncodeAddress", mock.Anything).Return(claimEncodedBtc, nil).Once()
 	f.expectRefundRiskBlock(claimRiskBlock)
 
-	checkLog := test.LogContains(t, "refund likely too late, skipping "+claimRequestHash)
+	checkLog := test.LogContains(t, "refund likely too late, declining "+claimRequestHash)
 	result, err := f.run()
 
 	require.NoError(t, err)
-	assert.Equal(t, pegout.ClaimOutcomeSkipped, result)
+	assert.Equal(t, pegout.ClaimOutcomeDeclined, result)
 	assert.True(t, checkLog())
 }
 
@@ -705,7 +706,7 @@ func TestClaimPegOutUseCase_RefundRiskCountsClaimToSendDelay(t *testing.T) {
 		extra    time.Duration
 		expected pegout.ClaimOutcome
 	}{
-		{name: "less time than the claim to send delay", extra: claimToSendDelay - distanceFromDelay, expected: pegout.ClaimOutcomeSkipped},
+		{name: "less time than the claim to send delay", extra: claimToSendDelay - distanceFromDelay, expected: pegout.ClaimOutcomeDeclined},
 		{name: "more time than the claim to send delay", extra: claimToSendDelay + distanceFromDelay, expected: pegout.ClaimOutcomeClaimed},
 	}
 	for _, testCase := range testCases {
@@ -733,26 +734,6 @@ func TestClaimPegOutUseCase_RefundRiskCountsClaimToSendDelay(t *testing.T) {
 			f.escrow.AssertExpectations(t)
 		})
 	}
-}
-
-func TestClaimPegOutUseCase_ClosedWhenClaimWindowPassedAndRefundIsLikelyLate(t *testing.T) {
-	// A skipped request stays in the claim watcher's list. If a request past its claim window were
-	// skipped for its risk, it would stay there until the user takes the refund, and cost a block
-	// read and a log line each minute. Closed removes it.
-	f := newClaimFixtures()
-	pastWindow := blockchain.BlockInfo{Number: claimRiskBlock.Number, Timestamp: claimRiskBlock.Timestamp.Add(time.Second)}
-	nearExpiry := claimEscrowQuote()
-	nearExpiry.ExpireDate = uint32(pastWindow.Timestamp.Add(30 * time.Minute).Unix())
-	nearExpiry.ExpireBlock = uint32(pastWindow.Number)
-	f.expectPreChecks()
-	f.escrow.EXPECT().GetPegOutQuote(claimRequestHash).Return(nearExpiry, nil).Once()
-	f.btcRpc.On("EncodeAddress", mock.Anything).Return(claimEncodedBtc, nil).Once()
-	f.expectRefundRiskBlock(pastWindow)
-
-	result, err := f.run()
-
-	require.NoError(t, err)
-	assert.Equal(t, pegout.ClaimOutcomeClosed, result)
 }
 
 func TestClaimPegOutUseCase_RetriesWhenRskBlockCannotBeRead(t *testing.T) {
