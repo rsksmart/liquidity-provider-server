@@ -31,6 +31,8 @@ type escrowWatcherFixtures struct {
 	lp         *mocks.ProviderMock
 	rskRpc     *mocks.RootstockRpcServerMock
 	repository *mocks.PegOutEscrowWatchRepositoryMock
+	btcWallet  *mocks.BitcoinWalletMock
+	signer     *mocks.TransactionSignerMock
 	watcher    *watcher.PegoutEscrowWatcher
 }
 
@@ -42,6 +44,8 @@ func newEscrowWatcherFixtures() *escrowWatcherFixtures {
 		lp:         &mocks.ProviderMock{},
 		rskRpc:     &mocks.RootstockRpcServerMock{},
 		repository: &mocks.PegOutEscrowWatchRepositoryMock{},
+		btcWallet:  &mocks.BitcoinWalletMock{},
+		signer:     &mocks.TransactionSignerMock{},
 	}
 	f.repository.EXPECT().GetCheckpoint(mock.Anything).Return(uint64(100), true, nil).Once()
 	f.repository.EXPECT().ListCandidates(mock.Anything).Return([]blockchain.PegOutRequested{
@@ -50,7 +54,7 @@ func newEscrowWatcherFixtures() *escrowWatcherFixtures {
 	contracts := blockchain.RskContracts{PegOut: f.pegout, PegOutEscrow: f.escrow}
 	rpc := blockchain.Rpc{Rsk: f.rskRpc, Btc: &mocks.BtcRpcMock{}}
 	claimUseCase := pegout.NewClaimPegOutUseCase(
-		contracts, rpc, &mocks.BitcoinWalletMock{}, f.lp, f.quoteRepo, &mocks.EventBusMock{}, &sync.Mutex{},
+		contracts, rpc, f.btcWallet, f.lp, f.quoteRepo, &mocks.EventBusMock{}, &sync.Mutex{},
 		watcher.PegoutDepositWatcherInterval, watcher.PegoutBtcTransferWatcherInterval, bitcoin.MinimumEstimatedConfirmations,
 	)
 	f.watcher = watcher.NewPegoutEscrowWatcher(contracts, rpc, f.repository, claimUseCase, nil, 0, 0, time.Minute)
@@ -121,13 +125,29 @@ func TestPegoutEscrowWatcher_DropsDeclinedRequest(t *testing.T) {
 	f.escrow.EXPECT().RestrictedUntil(escrowWatcherLpAddress).Return(uint64(0), nil).Once()
 	latestBlock := blockchain.BlockInfo{Number: 1_000, Timestamp: time.Unix(1_700_000_000, 0)}
 	// The deadline is 30 minutes after the latest block. The refund needs about 2 hours, so the claim
-	// use case declines the request.
+	// use case declines the request. The amounts make the claim affordable and profitable, so the
+	// use case reaches the refund risk check.
 	nearDeadline := quote.PegoutQuote{
+		Value:                 entities.NewWei(1_000),
+		CallFee:               entities.NewWei(1_000_000_000_000),
+		GasFee:                entities.NewWei(0),
 		TransferConfirmations: 1,
 		ExpireDate:            uint32(latestBlock.Timestamp.Add(30 * time.Minute).Unix()),
 		ExpireBlock:           uint32(latestBlock.Number),
 	}
 	f.escrow.EXPECT().GetPegOutQuote(escrowWatcherRequestHash).Return(nearDeadline, nil).Once()
+	f.btcWallet.On("GetBalance").Return(entities.NewWei(1_000), nil).Once()
+	f.quoteRepo.On("GetRetainedQuoteByState", mock.Anything,
+		quote.PegoutStateClaimPending, quote.PegoutStateClaimed, quote.PegoutStateWaitingForDepositConfirmations,
+	).Return([]quote.RetainedPegoutQuote{}, nil).Once()
+	f.pegout.EXPECT().HashPegoutQuoteEIP712(mock.Anything).Return([32]byte{}, nil).Once()
+	f.lp.On("GetSigner").Return(f.signer).Once()
+	f.signer.On("SignBytes", mock.Anything).Return(make([]byte, 65), nil).Once()
+	f.escrow.EXPECT().EstimateClaimPegOut(escrowWatcherRequestHash, mock.Anything).Return(entities.NewWei(1), nil).Once()
+	f.btcWallet.On("EstimateTxFees", mock.Anything, mock.Anything).Return(blockchain.BtcFeeEstimation{Value: entities.NewWei(1)}, nil).Once()
+	f.rskRpc.EXPECT().GasPrice(mock.Anything).Return(entities.NewWei(1), nil).Once()
+	f.pegout.EXPECT().HashPegoutQuote(mock.Anything).Return(escrowWatcherQuoteHash, nil).Once()
+	f.quoteRepo.On("GetRetainedQuote", mock.Anything, escrowWatcherQuoteHash).Return(nil, nil).Once()
 	f.rskRpc.EXPECT().GetBlockByNumber(mock.Anything, mock.Anything).Return(latestBlock, nil).Once()
 	f.repository.EXPECT().DeleteCandidate(mock.Anything, escrowWatcherRequestHash).Return(nil).Once()
 

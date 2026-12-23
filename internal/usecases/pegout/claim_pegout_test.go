@@ -134,7 +134,6 @@ func (f *claimFixtures) expectSignedQuoteWithBalance(q quote.PegoutQuote, balanc
 	f.expectPreChecks()
 	f.escrow.EXPECT().GetPegOutQuote(claimRequestHash).Return(q, nil).Once()
 	f.btcRpc.On("EncodeAddress", mock.Anything).Return(claimEncodedBtc, nil).Once()
-	f.expectRefundRiskBlock(claimRiskBlock)
 	f.btcWallet.On("GetBalance").Return(balance, nil).Once()
 	f.repo.On("GetRetainedQuoteByState", mock.Anything,
 		quote.PegoutStateClaimPending, quote.PegoutStateClaimed, quote.PegoutStateWaitingForDepositConfirmations,
@@ -175,9 +174,16 @@ func (f *claimFixtures) expectClaimed() {
 	f.expectPromote(claimTxHash)
 }
 
-func (f *claimFixtures) expectRecorded() {
+// expectNotClaimedYet sets the calls that run before the refund risk check in performClaim: the
+// quote hash, and the database lookup that finds no claim recorded under it yet.
+func (f *claimFixtures) expectNotClaimedYet() {
 	f.expectQuoteHash()
 	f.repo.On("GetRetainedQuote", mock.Anything, claimQuoteHash).Return(nil, nil).Once()
+}
+
+func (f *claimFixtures) expectRecorded() {
+	f.expectNotClaimedYet()
+	f.expectRefundRiskBlock(claimRiskBlock)
 	f.pegout.EXPECT().GetAddress().Return("0xpegout").Once()
 	f.repo.On("InsertQuote", mock.Anything, mock.MatchedBy(func(c quote.CreatedPegoutQuote) bool {
 		return c.Hash == claimQuoteHash && isCompletedClaimQuote(c.Quote)
@@ -251,7 +257,6 @@ func TestClaimPegOutUseCase_SkipsWhenCapacityIsInsufficient(t *testing.T) {
 	f.expectPreChecks()
 	f.escrow.EXPECT().GetPegOutQuote(claimRequestHash).Return(claimEscrowQuote(), nil).Once()
 	f.btcRpc.On("EncodeAddress", mock.Anything).Return(claimEncodedBtc, nil).Once()
-	f.expectRefundRiskBlock(claimRiskBlock)
 	f.btcWallet.On("GetBalance").Return(entities.NewWei(999_999), nil).Once()
 	f.repo.On("GetRetainedQuoteByState", mock.Anything,
 		quote.PegoutStateClaimPending, quote.PegoutStateClaimed, quote.PegoutStateWaitingForDepositConfirmations,
@@ -398,8 +403,8 @@ func TestClaimPegOutUseCase_SkipsWhenClaimAlreadyRecorded(t *testing.T) {
 func TestClaimPegOutUseCase_NoClaimWhenPendingRecordFails(t *testing.T) {
 	f := newClaimFixtures()
 	f.expectProfitable()
-	f.expectQuoteHash()
-	f.repo.On("GetRetainedQuote", mock.Anything, claimQuoteHash).Return(nil, nil).Once()
+	f.expectNotClaimedYet()
+	f.expectRefundRiskBlock(claimRiskBlock)
 	f.pegout.EXPECT().GetAddress().Return("0xpegout").Once()
 	f.repo.On("InsertQuote", mock.Anything, mock.Anything).Return(nil).Once()
 	f.repo.On("InsertRetainedQuote", mock.Anything, mock.Anything).Return(assert.AnError).Once()
@@ -505,8 +510,7 @@ func TestClaimPegOutUseCase_ClosedWhenEstimateFindsLostRace(t *testing.T) {
 	result, err := f.run()
 	require.NoError(t, err)
 	assert.Equal(t, pegout.ClaimOutcomeClosed, result)
-	// The only block read is the refund risk check: the claim-window check does not run.
-	f.rskRpc.AssertNumberOfCalls(t, "GetBlockByNumber", 1)
+	f.rskRpc.AssertNotCalled(t, "GetBlockByNumber", mock.Anything, mock.Anything)
 	f.escrow.AssertNotCalled(t, "ClaimPegOut", mock.Anything, mock.Anything, mock.Anything)
 }
 
@@ -663,13 +667,14 @@ func TestClaimPegOutUseCase_NeverClaimsWhenRefundIsLikelyLate(t *testing.T) {
 	f := newClaimFixtures()
 	nearExpiry := claimEscrowQuote()
 	// 116 minutes is the least time an immediate send needs for 1 confirmation. The claim must also
-	// leave time for the claim to be mined and for the send watcher tick, so it skips. The block
+	// leave time for the claim to be mined and for the send watcher tick, so it declines. The block
 	// deadline has passed, so only the time deadline counts.
 	nearExpiry.ExpireDate = uint32(claimRiskBlock.Timestamp.Add(116 * time.Minute).Unix())
 	nearExpiry.ExpireBlock = uint32(claimRiskBlock.Number)
-	f.expectPreChecks()
-	f.escrow.EXPECT().GetPegOutQuote(claimRequestHash).Return(nearExpiry, nil).Once()
-	f.btcRpc.On("EncodeAddress", mock.Anything).Return(claimEncodedBtc, nil).Once()
+	f.expectSignedQuote(nearExpiry)
+	f.expectCosts(entities.NewWei(1), entities.NewWei(1))
+	// No InsertQuote or InsertRetainedQuote is expected: a declined claim must leave no pending record.
+	f.expectNotClaimedYet()
 	f.expectRefundRiskBlock(claimRiskBlock)
 
 	checkLog := test.LogContains(t, "refund likely too late, declining "+claimRequestHash)
@@ -678,6 +683,9 @@ func TestClaimPegOutUseCase_NeverClaimsWhenRefundIsLikelyLate(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, pegout.ClaimOutcomeDeclined, result)
 	assert.True(t, checkLog())
+	// The claim record lookup runs only after the lock is taken. If the risk check ran before the
+	// lock, this lookup would not run, and the time spent waiting for the lock would not count.
+	f.repo.AssertExpectations(t)
 }
 
 func TestClaimPegOutUseCase_RefundRiskCountsClaimToSendDelay(t *testing.T) {
@@ -721,9 +729,9 @@ func TestClaimPegOutUseCase_RefundRiskCountsClaimToSendDelay(t *testing.T) {
 				f.expectCosts(entities.NewWei(1), entities.NewWei(1))
 				f.expectClaimed()
 			} else {
-				f.expectPreChecks()
-				f.escrow.EXPECT().GetPegOutQuote(claimRequestHash).Return(nearExpiry, nil).Once()
-				f.btcRpc.On("EncodeAddress", mock.Anything).Return(claimEncodedBtc, nil).Once()
+				f.expectSignedQuote(nearExpiry)
+				f.expectCosts(entities.NewWei(1), entities.NewWei(1))
+				f.expectNotClaimedYet()
 				f.expectRefundRiskBlock(claimRiskBlock)
 			}
 
@@ -740,9 +748,8 @@ func TestClaimPegOutUseCase_RetriesWhenRskBlockCannotBeRead(t *testing.T) {
 	// Without the latest block there is no decision. Nothing is claimed or saved, and the error
 	// lets the claim watcher try again later.
 	f := newClaimFixtures()
-	f.expectPreChecks()
-	f.escrow.EXPECT().GetPegOutQuote(claimRequestHash).Return(claimEscrowQuote(), nil).Once()
-	f.btcRpc.On("EncodeAddress", mock.Anything).Return(claimEncodedBtc, nil).Once()
+	f.expectProfitable()
+	f.expectNotClaimedYet()
 	f.rskRpc.EXPECT().GetBlockByNumber(mock.Anything, (*big.Int)(nil)).Return(blockchain.BlockInfo{}, assert.AnError).Once()
 
 	result, err := f.run()
