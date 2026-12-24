@@ -32,29 +32,6 @@ func GetPublicEndpoints(useCaseRegistry registry.UseCaseRegistry) []PublicEndpoi
 		},
 		{
 			Endpoint: Endpoint{
-				Path:    "/pegout/getQuotes",
-				Method:  http.MethodPost,
-				Handler: handlers.NewGetPegoutQuoteHandler(useCaseRegistry.GetPegoutQuoteUseCase()),
-			},
-		},
-		{
-			Endpoint: Endpoint{
-				Path:    "/pegout/acceptQuote",
-				Method:  http.MethodPost,
-				Handler: handlers.NewAcceptPegoutQuoteHandler(useCaseRegistry.GetAcceptPegoutQuoteUseCase()),
-			},
-			RequiresCaptcha: true,
-		},
-		{
-			Endpoint: Endpoint{
-				Path:    "/pegout/acceptAuthenticatedQuote",
-				Method:  http.MethodPost,
-				Handler: handlers.NewAcceptPegoutAuthenticatedQuoteHandler(useCaseRegistry.GetAcceptPegoutQuoteUseCase()),
-			},
-			RequiresCaptcha: false,
-		},
-		{
-			Endpoint: Endpoint{
 				Path:    "/userQuotes",
 				Method:  http.MethodGet,
 				Handler: handlers.NewGetUserQuotesHandler(useCaseRegistry.GetUserDepositsUseCase()),
@@ -93,13 +70,6 @@ func GetPublicEndpoints(useCaseRegistry registry.UseCaseRegistry) []PublicEndpoi
 				Path:    "/version",
 				Method:  http.MethodGet,
 				Handler: handlers.NewVersionInfoHandler(useCaseRegistry.GetServerInfoUseCase()),
-			},
-		},
-		{
-			Endpoint: Endpoint{
-				Path:    "/pegout/recommended",
-				Method:  http.MethodGet,
-				Handler: handlers.NewRecommendedPegoutHandler(useCaseRegistry.RecommendedPegoutUseCase()),
 			},
 		},
 		{

@@ -23,7 +23,6 @@ type UseCaseId string
 const EthereumSignedMessagePrefix = "\x19Ethereum Signed Message:\n32"
 
 const (
-	GetPegoutQuoteId                UseCaseId = "GetPegoutQuote"
 	AcceptPegoutQuoteId             UseCaseId = "AcceptPegoutQuote"
 	ProviderDetailId                UseCaseId = "ProviderDetail"
 	GetProvidersId                  UseCaseId = "GetProviders"
@@ -76,7 +75,6 @@ const (
 	GetTransactionsReportId         UseCaseId = "GetTransactionsReport"
 	EclipseCheckId                  UseCaseId = "EclipseCheck"
 	UpdateBtcReleaseId              UseCaseId = "UpdateBtcRelease"
-	RecommendedPegoutId             UseCaseId = "RecommendedPegout"
 	TransferExcessToColdWalletId    UseCaseId = "TransferExcessToColdWallet"
 	CheckColdWalletAddressChangeId  UseCaseId = "CheckColdWalletAddressChange"
 	LowLiquidityAlertId             UseCaseId = "LowLiquidityAlert"
@@ -149,12 +147,6 @@ func (e *InsufficientLiquidityError) Error() string {
 
 func (e *InsufficientLiquidityError) Is(target error) bool {
 	return target == NoLiquidityError
-}
-
-type RecommendedOperationResult struct {
-	RecommendedQuoteValue *entities.Wei
-	EstimatedCallFee      *entities.Wei
-	EstimatedGasFee       *entities.Wei
 }
 
 type ErrorArgs map[string]string

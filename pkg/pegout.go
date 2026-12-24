@@ -6,12 +6,6 @@ import (
 	"time"
 )
 
-type PegoutQuoteRequest struct {
-	To               string   `json:"to" required:"" validate:"required" description:"Bitcoin address that will receive the BTC amount"`
-	ValueToTransfer  *big.Int `json:"valueToTransfer" required:"" validate:"required" example:"10000000000000" description:"ValueToTransfer"`
-	RskRefundAddress string   `json:"rskRefundAddress" required:"" validate:"required,eth_addr" example:"0x0" description:"RskRefundAddress"`
-}
-
 type PegoutQuoteDTO struct {
 	LBCAddr               string   `json:"lbcAddress" required:"" validate:"required"`
 	LPRSKAddr             string   `json:"liquidityProviderRskAddress" required:"" validate:"required"`
@@ -106,16 +100,6 @@ func ToPegoutCreationDataDTO(entity quote.PegoutCreationData) PegoutCreationData
 		FixedFee:      entity.FixedFee.AsBigInt(),
 		FeeRate:       feeRate,
 	}
-}
-
-type GetPegoutQuoteResponse struct {
-	Quote     PegoutQuoteDTO `json:"quote" required:"" description:"Detail of the quote"`
-	QuoteHash string         `json:"quoteHash" required:"" description:"This is a 64 digit number that derives from a quote object"`
-}
-
-type AcceptPegoutResponse struct {
-	Signature  string `json:"signature" required:"" example:"0x0" description:"Signature of the quote"`
-	LbcAddress string `json:"lbcAddress" required:"" example:"0x0" description:"LBC address to execute depositPegout function"`
 }
 
 type DepositEventDTO struct {

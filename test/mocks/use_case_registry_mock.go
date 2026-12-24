@@ -310,53 +310,6 @@ func (_c *UseCaseRegistryMock_GenerateDefaultCredentialsUseCase_Call) RunAndRetu
 	return _c
 }
 
-// GetAcceptPegoutQuoteUseCase provides a mock function with no fields
-func (_m *UseCaseRegistryMock) GetAcceptPegoutQuoteUseCase() *pegout.AcceptQuoteUseCase {
-	ret := _m.Called()
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetAcceptPegoutQuoteUseCase")
-	}
-
-	var r0 *pegout.AcceptQuoteUseCase
-	if rf, ok := ret.Get(0).(func() *pegout.AcceptQuoteUseCase); ok {
-		r0 = rf()
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*pegout.AcceptQuoteUseCase)
-		}
-	}
-
-	return r0
-}
-
-// UseCaseRegistryMock_GetAcceptPegoutQuoteUseCase_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetAcceptPegoutQuoteUseCase'
-type UseCaseRegistryMock_GetAcceptPegoutQuoteUseCase_Call struct {
-	*mock.Call
-}
-
-// GetAcceptPegoutQuoteUseCase is a helper method to define mock.On call
-func (_e *UseCaseRegistryMock_Expecter) GetAcceptPegoutQuoteUseCase() *UseCaseRegistryMock_GetAcceptPegoutQuoteUseCase_Call {
-	return &UseCaseRegistryMock_GetAcceptPegoutQuoteUseCase_Call{Call: _e.mock.On("GetAcceptPegoutQuoteUseCase")}
-}
-
-func (_c *UseCaseRegistryMock_GetAcceptPegoutQuoteUseCase_Call) Run(run func()) *UseCaseRegistryMock_GetAcceptPegoutQuoteUseCase_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run()
-	})
-	return _c
-}
-
-func (_c *UseCaseRegistryMock_GetAcceptPegoutQuoteUseCase_Call) Return(_a0 *pegout.AcceptQuoteUseCase) *UseCaseRegistryMock_GetAcceptPegoutQuoteUseCase_Call {
-	_c.Call.Return(_a0)
-	return _c
-}
-
-func (_c *UseCaseRegistryMock_GetAcceptPegoutQuoteUseCase_Call) RunAndReturn(run func() *pegout.AcceptQuoteUseCase) *UseCaseRegistryMock_GetAcceptPegoutQuoteUseCase_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // GetAssetsReportUseCase provides a mock function with no fields
 func (_m *UseCaseRegistryMock) GetAssetsReportUseCase() *reports.GetAssetsReportUseCase {
 	ret := _m.Called()
@@ -776,53 +729,6 @@ func (_c *UseCaseRegistryMock_GetPegoutCollateralUseCase_Call) Return(_a0 *pegou
 }
 
 func (_c *UseCaseRegistryMock_GetPegoutCollateralUseCase_Call) RunAndReturn(run func() *pegout.GetCollateralUseCase) *UseCaseRegistryMock_GetPegoutCollateralUseCase_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// GetPegoutQuoteUseCase provides a mock function with no fields
-func (_m *UseCaseRegistryMock) GetPegoutQuoteUseCase() *pegout.GetQuoteUseCase {
-	ret := _m.Called()
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetPegoutQuoteUseCase")
-	}
-
-	var r0 *pegout.GetQuoteUseCase
-	if rf, ok := ret.Get(0).(func() *pegout.GetQuoteUseCase); ok {
-		r0 = rf()
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*pegout.GetQuoteUseCase)
-		}
-	}
-
-	return r0
-}
-
-// UseCaseRegistryMock_GetPegoutQuoteUseCase_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetPegoutQuoteUseCase'
-type UseCaseRegistryMock_GetPegoutQuoteUseCase_Call struct {
-	*mock.Call
-}
-
-// GetPegoutQuoteUseCase is a helper method to define mock.On call
-func (_e *UseCaseRegistryMock_Expecter) GetPegoutQuoteUseCase() *UseCaseRegistryMock_GetPegoutQuoteUseCase_Call {
-	return &UseCaseRegistryMock_GetPegoutQuoteUseCase_Call{Call: _e.mock.On("GetPegoutQuoteUseCase")}
-}
-
-func (_c *UseCaseRegistryMock_GetPegoutQuoteUseCase_Call) Run(run func()) *UseCaseRegistryMock_GetPegoutQuoteUseCase_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run()
-	})
-	return _c
-}
-
-func (_c *UseCaseRegistryMock_GetPegoutQuoteUseCase_Call) Return(_a0 *pegout.GetQuoteUseCase) *UseCaseRegistryMock_GetPegoutQuoteUseCase_Call {
-	_c.Call.Return(_a0)
-	return _c
-}
-
-func (_c *UseCaseRegistryMock_GetPegoutQuoteUseCase_Call) RunAndReturn(run func() *pegout.GetQuoteUseCase) *UseCaseRegistryMock_GetPegoutQuoteUseCase_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1340,53 +1246,6 @@ func (_c *UseCaseRegistryMock_LoginUseCase_Call) Return(_a0 *liquidity_provider.
 }
 
 func (_c *UseCaseRegistryMock_LoginUseCase_Call) RunAndReturn(run func() *liquidity_provider.LoginUseCase) *UseCaseRegistryMock_LoginUseCase_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// RecommendedPegoutUseCase provides a mock function with no fields
-func (_m *UseCaseRegistryMock) RecommendedPegoutUseCase() *pegout.RecommendedPegoutUseCase {
-	ret := _m.Called()
-
-	if len(ret) == 0 {
-		panic("no return value specified for RecommendedPegoutUseCase")
-	}
-
-	var r0 *pegout.RecommendedPegoutUseCase
-	if rf, ok := ret.Get(0).(func() *pegout.RecommendedPegoutUseCase); ok {
-		r0 = rf()
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*pegout.RecommendedPegoutUseCase)
-		}
-	}
-
-	return r0
-}
-
-// UseCaseRegistryMock_RecommendedPegoutUseCase_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RecommendedPegoutUseCase'
-type UseCaseRegistryMock_RecommendedPegoutUseCase_Call struct {
-	*mock.Call
-}
-
-// RecommendedPegoutUseCase is a helper method to define mock.On call
-func (_e *UseCaseRegistryMock_Expecter) RecommendedPegoutUseCase() *UseCaseRegistryMock_RecommendedPegoutUseCase_Call {
-	return &UseCaseRegistryMock_RecommendedPegoutUseCase_Call{Call: _e.mock.On("RecommendedPegoutUseCase")}
-}
-
-func (_c *UseCaseRegistryMock_RecommendedPegoutUseCase_Call) Run(run func()) *UseCaseRegistryMock_RecommendedPegoutUseCase_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run()
-	})
-	return _c
-}
-
-func (_c *UseCaseRegistryMock_RecommendedPegoutUseCase_Call) Return(_a0 *pegout.RecommendedPegoutUseCase) *UseCaseRegistryMock_RecommendedPegoutUseCase_Call {
-	_c.Call.Return(_a0)
-	return _c
-}
-
-func (_c *UseCaseRegistryMock_RecommendedPegoutUseCase_Call) RunAndReturn(run func() *pegout.RecommendedPegoutUseCase) *UseCaseRegistryMock_RecommendedPegoutUseCase_Call {
 	_c.Call.Return(run)
 	return _c
 }

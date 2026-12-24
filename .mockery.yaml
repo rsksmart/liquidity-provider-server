@@ -41,7 +41,6 @@ packages:
   github.com/rsksmart/liquidity-provider-server/internal/adapters/entrypoints/rest/handlers:
     interfaces:
       ResignUseCase:
-      AcceptQuoteUseCase:
       AddPeginCollateralUseCase:
       AddPegoutCollateralUseCase:
       ChangeStatusUseCase:
@@ -52,7 +51,6 @@ packages:
       HealthUseCase:
       GetPeginCollateralUseCase:
       GetPegoutCollateralUseCase:
-      GetPegoutQuoteUseCase:
       GetProvidersUseCase:
       GetUserDepositsUseCase:
       LoginUseCase:
@@ -64,7 +62,6 @@ packages:
       SetLiquidityRatioUseCase:
       GetPegoutReportUseCase:
       GetPeginReportUseCase:
-      RecommendedPegoutUseCase:
       GetRevenueReportUseCase:
       GetLiquidityRatioUseCase:
       GetSummariesReportUseCase:
