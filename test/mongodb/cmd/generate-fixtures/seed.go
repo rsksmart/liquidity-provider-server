@@ -264,7 +264,7 @@ func newPegoutQuote(hash string, agreementTimestamp uint32) quote.CreatedPegoutQ
 			CallFee:               entities.NewWei(2000000),
 			PenaltyFee:            entities.NewWei(10000000),
 			Nonce:                 99,
-			DepositAddress:        fixturePegoutDepositAddr,
+			DepositScript:         fixturePegoutDepositAddr,
 			Value:                 entities.NewWei(1000000000000000000),
 			AgreementTimestamp:    agreementTimestamp,
 			DepositDateLimit:      agreementTimestamp + 7200,

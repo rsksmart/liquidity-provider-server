@@ -22,12 +22,12 @@ const (
 
 // PegOutRequested is the decoded PegOutRequested event of PegOutEscrow.
 type PegOutRequested struct {
-	RequestHash        string        `bson:"request_hash"`
-	RefundAddress      string        `bson:"refund_address"`
-	Amount             *entities.Wei `bson:"amount"`
-	DestinationAddress []byte        `bson:"destination_address"`
-	TxHash             string        `bson:"tx_hash"`
-	BlockNumber        uint64        `bson:"block_number"`
+	RequestHash       string        `bson:"request_hash"`
+	RefundAddress     string        `bson:"refund_address"`
+	Amount            *entities.Wei `bson:"amount"`
+	DestinationScript []byte        `bson:"destination_script"`
+	TxHash            string        `bson:"tx_hash"`
+	BlockNumber       uint64        `bson:"block_number"`
 }
 
 // PegOutClaimed is the decoded PegOutClaimed event of PegOutEscrow.

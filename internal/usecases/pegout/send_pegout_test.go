@@ -51,7 +51,7 @@ var sendPegoutTestQuote = quote.PegoutQuote{
 	CallFee:               entities.NewWei(3000),
 	PenaltyFee:            entities.NewWei(2),
 	Nonce:                 3,
-	DepositAddress:        sendPegoutRetainedQuote.DepositAddress,
+	DepositScript:         sendPegoutRetainedQuote.DepositAddress,
 	Value:                 entities.NewWei(4000),
 	AgreementTimestamp:    now,
 	DepositDateLimit:      now + 60,
@@ -263,7 +263,7 @@ func TestSendPegoutUseCase_Run_EscrowNeverPaysTransactionContractDidNotAccept(t 
 	quoteHashBytes, err := hex.DecodeString(retained.QuoteHash)
 	require.NoError(t, err)
 	paidQuote := escrowQuote
-	paidQuote.DepositAddress = escrowSendPegoutDestination
+	paidQuote.DepositScript = escrowSendPegoutDestination
 	unfundedTx := []byte{0x01, 0x02, 0x03, 0x04}
 	revertError := errors.New("validatePegout reverted with: InvalidDestination")
 	unbuildableError := errors.New("failed to create transaction")
@@ -468,7 +468,7 @@ func escrowSendPegoutQuotes() (retained quote.RetainedPegoutQuote, escrowQuote q
 	retained = sendPegoutRetainedQuote
 	retained.State = quote.PegoutStateClaimed
 	escrowQuote = sendPegoutTestQuote
-	escrowQuote.DepositAddress = "ddeeff00112233445566778899aabbccddeeff00"
+	escrowQuote.DepositScript = "ddeeff00112233445566778899aabbccddeeff00"
 	escrowQuote.BtcRefundAddress = ""
 	escrowQuote.LpBtcAddress = ""
 	escrowQuote.TransferConfirmations = 2

@@ -20,7 +20,7 @@ func TestToPegoutQuoteDTO(t *testing.T) {
 		CallFee:               entities.NewWei(5),
 		PenaltyFee:            entities.NewWei(10),
 		Nonce:                 15,
-		DepositAddress:        "btc3",
+		DepositScript:         "btc3",
 		Value:                 entities.NewWei(20),
 		AgreementTimestamp:    25,
 		DepositDateLimit:      30,
@@ -43,7 +43,7 @@ func TestToPegoutQuoteDTO(t *testing.T) {
 	assert.Equal(t, pegoutQuote.CallFee.String(), dto.CallFee.String())
 	assert.Equal(t, pegoutQuote.PenaltyFee.String(), dto.PenaltyFee.String())
 	assert.Equal(t, pegoutQuote.Nonce, dto.Nonce)
-	assert.Equal(t, pegoutQuote.DepositAddress, dto.DepositAddr)
+	assert.Equal(t, pegoutQuote.DepositScript, dto.DepositScript)
 	assert.Equal(t, pegoutQuote.Value.String(), dto.Value.String())
 	assert.Equal(t, pegoutQuote.AgreementTimestamp, dto.AgreementTimestamp)
 	assert.Equal(t, pegoutQuote.DepositDateLimit, dto.DepositDateLimit)

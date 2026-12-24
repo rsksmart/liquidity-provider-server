@@ -45,7 +45,7 @@ var pegoutQuote = quote.PegoutQuote{
 	CallFee:               entities.NewWei(3000),
 	PenaltyFee:            entities.NewWei(2),
 	Nonce:                 3,
-	DepositAddress:        test.AnyAddress,
+	DepositScript:         test.AnyAddress,
 	Value:                 entities.NewWei(4000),
 	AgreementTimestamp:    now,
 	DepositDateLimit:      now + 60,

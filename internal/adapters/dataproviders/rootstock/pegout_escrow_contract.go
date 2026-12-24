@@ -205,12 +205,12 @@ func (escrow *pegOutEscrowContractImpl) GetPegOutRequestedEvents(
 	result := make([]blockchain.PegOutRequested, 0, len(events))
 	for _, event := range events {
 		result = append(result, blockchain.PegOutRequested{
-			RequestHash:        hex.EncodeToString(event.RequestHash[:]),
-			RefundAddress:      event.RefundAddress.String(),
-			Amount:             bigIntToWei(event.Amount),
-			DestinationAddress: event.DestinationScript,
-			TxHash:             event.Raw.TxHash.String(),
-			BlockNumber:        event.Raw.BlockNumber,
+			RequestHash:       hex.EncodeToString(event.RequestHash[:]),
+			RefundAddress:     event.RefundAddress.String(),
+			Amount:            bigIntToWei(event.Amount),
+			DestinationScript: event.DestinationScript,
+			TxHash:            event.Raw.TxHash.String(),
+			BlockNumber:       event.Raw.BlockNumber,
 		})
 	}
 	return result, nil
@@ -314,7 +314,7 @@ func mapEscrowPegOutQuote(raw bindings.QuotesPegOutQuote) quote.PegoutQuote {
 		CallFee:               bigIntToWei(raw.CallFee),
 		PenaltyFee:            bigIntToWei(raw.PenaltyFee),
 		Nonce:                 raw.Nonce,
-		DepositAddress:        hex.EncodeToString(raw.DepositScript),
+		DepositScript:         hex.EncodeToString(raw.DepositScript),
 		Value:                 bigIntToWei(raw.Value),
 		AgreementTimestamp:    raw.AgreementTimestamp,
 		DepositDateLimit:      raw.DepositDateLimit,

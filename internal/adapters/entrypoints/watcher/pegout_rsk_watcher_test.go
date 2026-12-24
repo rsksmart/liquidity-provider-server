@@ -228,7 +228,7 @@ func TestPegoutRskDepositWatcher_SendClaimed_NonRecoverableError(t *testing.T) {
 	pegoutQuote, retainedQuote := pegoutClaimedSendQuotes()
 	f := startPegoutClaimedSendWatcher(t, pegoutQuote, retainedQuote)
 	invalidQuote := pegoutQuote
-	invalidQuote.DepositAddress = "not-hex"
+	invalidQuote.DepositScript = "not-hex"
 	f.rskRpc.EXPECT().GetHeight(mock.Anything).Return(uint64(1), nil).Once()
 	f.pegoutContract.EXPECT().PausedStatus().Return(blockchain.PauseStatus{IsPaused: false}, nil).Once()
 	f.escrow.EXPECT().GetPegOutQuote(retainedQuote.QuoteHash).Return(invalidQuote, nil).Once()
