@@ -149,6 +149,21 @@ func TestBitcoindRpc_DecodeAddress(t *testing.T) {
 	}
 }
 
+func TestBitcoindRpc_OutputScriptToAddress_UsesBtcNetworkSetting(t *testing.T) {
+	// If this breaks, the LPS pays an address of another network than the one in BTC_NETWORK, and
+	// the wallet cannot pay it.
+	script, err := hex.DecodeString("0014751e76e8199196d454941c45d1b3a323f1433bd6")
+	require.NoError(t, err)
+	mainnet := bitcoin.NewBitcoindRpc(bitcoin.NewConnection(&chaincfg.MainNetParams, &mocks.ClientAdapterMock{}))
+	testnet := bitcoin.NewBitcoindRpc(bitcoin.NewConnection(&chaincfg.TestNet3Params, &mocks.ClientAdapterMock{}))
+	mainnetAddress, err := mainnet.OutputScriptToAddress(script)
+	require.NoError(t, err)
+	testnetAddress, err := testnet.OutputScriptToAddress(script)
+	require.NoError(t, err)
+	assert.Equal(t, "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", mainnetAddress)
+	assert.Equal(t, "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx", testnetAddress)
+}
+
 func TestBitcoindRpc_EncodeBase58CheckPayload(t *testing.T) {
 	rpc := bitcoin.NewBitcoindRpc(bitcoin.NewConnection(&chaincfg.MainNetParams, &mocks.ClientAdapterMock{}))
 	t.Run("encodes every checksummed payload", func(t *testing.T) {

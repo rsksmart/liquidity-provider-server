@@ -136,7 +136,7 @@ type BitcoinWallet interface {
 type BitcoinNetwork interface {
 	ValidateAddress(address string) error
 	DecodeAddress(address string) ([]byte, error)
-	EncodeAddress(addressBytes []byte) (string, error)
+	OutputScriptToAddress(script []byte) (string, error)
 	EncodeBase58CheckPayload(payload []byte) (string, error)
 	GetTransactionInfo(hash string) (BitcoinTransactionInformation, error)
 	GetRawTransaction(hash string) ([]byte, error)

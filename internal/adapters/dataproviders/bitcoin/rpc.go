@@ -61,8 +61,8 @@ func (rpc *bitcoindRpc) DecodeAddress(address string) ([]byte, error) {
 	return DecodeAddress(address)
 }
 
-func (rpc *bitcoindRpc) EncodeAddress(addressBytes []byte) (string, error) {
-	return EncodeAddress(addressBytes, rpc.conn.NetworkParams)
+func (rpc *bitcoindRpc) OutputScriptToAddress(script []byte) (string, error) {
+	return OutputScriptToAddress(script, rpc.conn.NetworkParams)
 }
 
 func (rpc *bitcoindRpc) EncodeBase58CheckPayload(payload []byte) (string, error) {

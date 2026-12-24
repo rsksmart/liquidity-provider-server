@@ -32,7 +32,7 @@ var pegoutQuote = quote.PegoutQuote{
 	CallFee:               entities.NewWei(1),
 	PenaltyFee:            entities.NewWei(2),
 	Nonce:                 3,
-	DepositScript:         "mzpvGLbwqFK7zvtFanb3r83WpwDxNQUYcz",
+	DepositScript:         "76a914d3d02ed93500f1de43533a3a0bc0f63f028e30f688ac",
 	Value:                 entities.NewWei(11),
 	AgreementTimestamp:    10,
 	DepositDateLimit:      5,
@@ -54,7 +54,7 @@ var parsedPegoutQuote = bindings.QuotesPegOutQuote{
 	CallFee:               big.NewInt(1),
 	PenaltyFee:            big.NewInt(2),
 	Nonce:                 3,
-	DepositScript:         []byte{111, 211, 208, 46, 217, 53, 0, 241, 222, 67, 83, 58, 58, 11, 192, 246, 63, 2, 142, 48, 246},
+	DepositScript:         []byte{0x76, 0xa9, 0x14, 211, 208, 46, 217, 53, 0, 241, 222, 67, 83, 58, 58, 11, 192, 246, 63, 2, 142, 48, 246, 0x88, 0xac},
 	Value:                 big.NewInt(11),
 	AgreementTimestamp:    10,
 	DepositDateLimit:      5,
@@ -231,7 +231,7 @@ func TestPegoutContractImpl_HashPegoutQuote_ParsingErrors(t *testing.T) {
 		require.Error(t, err)
 		assert.Empty(t, result)
 	})
-	t.Run("Invalid destination address", func(t *testing.T) {
+	t.Run("Invalid deposit script", func(t *testing.T) {
 		testQuote := pegoutQuote
 		testQuote.DepositScript = test.AnyString
 		result, err := pegoutContract.HashPegoutQuote(testQuote)

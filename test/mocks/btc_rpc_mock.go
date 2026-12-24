@@ -43,8 +43,8 @@ func (m *BtcRpcMock) DecodeAddress(address string) ([]byte, error) {
 	return args.Get(0).([]byte), args.Error(1)
 }
 
-func (m *BtcRpcMock) EncodeAddress(addressBytes []byte) (string, error) {
-	args := m.Called(addressBytes)
+func (m *BtcRpcMock) OutputScriptToAddress(script []byte) (string, error) {
+	args := m.Called(script)
 	return args.String(0), args.Error(1)
 }
 

@@ -12,6 +12,7 @@ import (
 	"github.com/btcsuite/btcd/btcutil/bloom"
 	"github.com/btcsuite/btcd/chaincfg"
 	"github.com/btcsuite/btcd/chaincfg/chainhash"
+	"github.com/btcsuite/btcd/txscript"
 	"github.com/btcsuite/btcd/wire"
 	"github.com/rsksmart/liquidity-provider-server/internal/adapters/dataproviders/bitcoin/btcclient"
 	"github.com/rsksmart/liquidity-provider-server/internal/entities"
@@ -40,43 +41,26 @@ func DecodeAddress(address string) ([]byte, error) {
 	return nil, blockchain.BtcAddressNotSupportedError
 }
 
-func EncodeAddress(addressBytes []byte, params *chaincfg.Params) (string, error) {
-	if len(addressBytes) == 0 {
-		return "", blockchain.BtcAddressNotSupportedError
-	}
-	if isBase58AddressBytes(addressBytes, params) {
-		return base58.CheckEncode(addressBytes[1:], addressBytes[0]), nil
-	}
-	return encodeAddressBech32(addressBytes, params)
+// supportedOutputScriptClasses are the script types whose address pays back to the same script.
+// ExtractPkScriptAddrs also gives addresses for other types, for example the P2PKH address for a
+// bare public key, and paying that address would not pay the script.
+var supportedOutputScriptClasses = []txscript.ScriptClass{
+	txscript.PubKeyHashTy,
+	txscript.ScriptHashTy,
+	txscript.WitnessV0PubKeyHashTy,
+	txscript.WitnessV0ScriptHashTy,
+	txscript.WitnessV1TaprootTy,
 }
 
-func isBase58AddressBytes(addressBytes []byte, params *chaincfg.Params) bool {
-	if len(addressBytes) != 21 {
-		return false
-	}
-	version := addressBytes[0]
-	return version == params.PubKeyHashAddrID || version == params.ScriptHashAddrID
-}
-
-func encodeAddressBech32(addressBytes []byte, params *chaincfg.Params) (string, error) {
-	witnessVersion := addressBytes[0]
-	program := addressBytes[1:]
-	var address btcutil.Address
-	var err error
-	switch {
-	case witnessVersion == 0 && len(program) == 20:
-		address, err = btcutil.NewAddressWitnessPubKeyHash(program, params)
-	case witnessVersion == 0 && len(program) == 32:
-		address, err = btcutil.NewAddressWitnessScriptHash(program, params)
-	case witnessVersion == 1 && len(program) == 32:
-		address, err = btcutil.NewAddressTaproot(program, params)
-	default:
-		return "", blockchain.BtcAddressNotSupportedError
-	}
+func OutputScriptToAddress(script []byte, params *chaincfg.Params) (string, error) {
+	class, addresses, _, err := txscript.ExtractPkScriptAddrs(script, params)
 	if err != nil {
 		return "", err
 	}
-	return address.EncodeAddress(), nil
+	if !slices.Contains(supportedOutputScriptClasses, class) || len(addresses) != 1 {
+		return "", blockchain.BtcAddressNotSupportedError
+	}
+	return addresses[0].EncodeAddress(), nil
 }
 
 // decodeAddressBech32 this function decodes both bech32 and bech32m

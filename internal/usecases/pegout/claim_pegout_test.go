@@ -2,6 +2,7 @@ package pegout_test
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"math/big"
 	"sync"
@@ -26,6 +27,7 @@ const (
 	claimQuoteHash   = "1122334455667788990011223344556677889900112233445566778899001122"
 	claimLpAddress   = "0x7c4890a0f1d4bbf2c669ac2d1effa185c505359b"
 	claimEncodedBtc  = "bcrt1qdest"
+	claimScript      = "0014751e76e8199196d454941c45d1b3a323f1433bd6"
 	claimTxHash      = "0xclaimtx"
 	claimDateLimit   = uint32(1_700_000_000)
 
@@ -42,7 +44,7 @@ func claimEscrowQuote() quote.PegoutQuote {
 		CallFee:               entities.NewWei(10_000_000_000_000_000),
 		PenaltyFee:            entities.NewWei(1),
 		Nonce:                 1,
-		DepositScript:         "6f0011223344556677889900112233445566778899",
+		DepositScript:         claimScript,
 		Value:                 entities.NewWei(1_000_000),
 		AgreementTimestamp:    1,
 		DepositDateLimit:      claimDateLimit,
@@ -59,6 +61,14 @@ func claimCompletedQuote() quote.PegoutQuote {
 	completed := claimEscrowQuote()
 	completed.LpRskAddress = claimLpAddress
 	return completed
+}
+
+func claimScriptBytes() []byte {
+	script, err := hex.DecodeString(claimScript)
+	if err != nil {
+		panic(err)
+	}
+	return script
 }
 
 func isCompletedClaimQuote(q quote.PegoutQuote) bool {
@@ -133,14 +143,14 @@ func (f *claimFixtures) expectSignedQuote(q quote.PegoutQuote) {
 func (f *claimFixtures) expectSignedQuoteWithBalance(q quote.PegoutQuote, balance *entities.Wei) {
 	f.expectPreChecks()
 	f.escrow.EXPECT().GetPegOutQuote(claimRequestHash).Return(q, nil).Once()
-	f.btcRpc.On("EncodeAddress", mock.Anything).Return(claimEncodedBtc, nil).Once()
+	f.btcRpc.On("OutputScriptToAddress", claimScriptBytes()).Return(claimEncodedBtc, nil).Once()
 	f.btcWallet.On("GetBalance").Return(balance, nil).Once()
 	f.repo.On("GetRetainedQuoteByState", mock.Anything,
 		quote.PegoutStateClaimPending, quote.PegoutStateClaimed, quote.PegoutStateWaitingForDepositConfirmations,
 	).Return([]quote.RetainedPegoutQuote{}, nil).Once()
 	eip712Hash := [32]byte{9, 8, 7}
 	f.pegout.EXPECT().HashPegoutQuoteEIP712(mock.MatchedBy(func(signed quote.PegoutQuote) bool {
-		return isCompletedClaimQuote(signed) && signed.DepositScript == claimEncodedBtc &&
+		return isCompletedClaimQuote(signed) && signed.DepositScript == claimScript &&
 			signed.BtcRefundAddress == "" && signed.LpBtcAddress == ""
 	})).Return(eip712Hash, nil).Once()
 	f.lp.On("GetSigner").Return(f.signer).Once()
@@ -256,7 +266,7 @@ func TestClaimPegOutUseCase_SkipsWhenCapacityIsInsufficient(t *testing.T) {
 	f := newClaimFixtures()
 	f.expectPreChecks()
 	f.escrow.EXPECT().GetPegOutQuote(claimRequestHash).Return(claimEscrowQuote(), nil).Once()
-	f.btcRpc.On("EncodeAddress", mock.Anything).Return(claimEncodedBtc, nil).Once()
+	f.btcRpc.On("OutputScriptToAddress", claimScriptBytes()).Return(claimEncodedBtc, nil).Once()
 	f.btcWallet.On("GetBalance").Return(entities.NewWei(999_999), nil).Once()
 	f.repo.On("GetRetainedQuoteByState", mock.Anything,
 		quote.PegoutStateClaimPending, quote.PegoutStateClaimed, quote.PegoutStateWaitingForDepositConfirmations,
@@ -271,6 +281,23 @@ func TestClaimPegOutUseCase_SkipsWhenCapacityIsInsufficient(t *testing.T) {
 	assert.True(t, checkLog())
 	f.escrow.AssertNotCalled(t, "EstimateClaimPegOut", mock.Anything, mock.Anything)
 	f.escrow.AssertNotCalled(t, "ClaimPegOut", mock.Anything, mock.Anything, mock.Anything)
+}
+
+func TestClaimPegOutUseCase_NeverClaimsScriptWithoutAddress(t *testing.T) {
+	// If this breaks, the LP claims a peg-out it cannot pay, owes the BTC, and loses the penalty.
+	f := newClaimFixtures()
+	f.expectPreChecks()
+	f.escrow.EXPECT().GetPegOutQuote(claimRequestHash).Return(claimEscrowQuote(), nil).Once()
+	f.btcRpc.On("OutputScriptToAddress", claimScriptBytes()).Return("", blockchain.BtcAddressNotSupportedError).Once()
+
+	outcome, err := f.run()
+	require.ErrorIs(t, err, blockchain.BtcAddressNotSupportedError)
+	assert.Equal(t, pegout.ClaimOutcomeSkipped, outcome)
+	f.btcWallet.AssertNotCalled(t, "GetBalance")
+	f.pegout.AssertNotCalled(t, "HashPegoutQuoteEIP712", mock.Anything)
+	f.escrow.AssertNotCalled(t, "EstimateClaimPegOut", mock.Anything, mock.Anything)
+	f.escrow.AssertNotCalled(t, "ClaimPegOut", mock.Anything, mock.Anything, mock.Anything)
+	f.repo.AssertNotCalled(t, "InsertRetainedQuote", mock.Anything, mock.Anything)
 }
 
 func TestClaimPegOutUseCase_SkipsWhenUnprofitable(t *testing.T) {

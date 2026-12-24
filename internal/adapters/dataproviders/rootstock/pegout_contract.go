@@ -340,8 +340,8 @@ func parsePegoutQuote(pegoutQuote quote.PegoutQuote) (bindings.QuotesPegOutQuote
 			return bindings.QuotesPegOutQuote{}, fmt.Errorf("error parsing liquidity provider btc address: %w", err)
 		}
 	}
-	if parsedQuote.DepositScript, err = bitcoin.DecodeAddress(pegoutQuote.DepositScript); err != nil {
-		return bindings.QuotesPegOutQuote{}, fmt.Errorf("error parsing pegout deposit address: %w", err)
+	if parsedQuote.DepositScript, err = hex.DecodeString(pegoutQuote.DepositScript); err != nil {
+		return bindings.QuotesPegOutQuote{}, fmt.Errorf("error parsing pegout deposit script: %w", err)
 	}
 
 	chainId := new(big.Int)

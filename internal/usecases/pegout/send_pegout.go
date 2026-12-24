@@ -16,7 +16,10 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-var ConflictedPaymentError = errors.New("the payment conflicts with a mined transaction and can never confirm")
+var (
+	ConflictedPaymentError = errors.New("the payment conflicts with a mined transaction and can never confirm")
+	EscrowRefundedError    = errors.New("the escrow already refunded the peg-out to the user")
+)
 
 type DepositParser = func(receipt blockchain.TransactionReceipt, quoteHash string, lbcAddress string) (blockchain.ParsedLog[quote.PegoutDeposit], error)
 
@@ -74,20 +77,18 @@ func (useCase *SendPegoutUseCase) isEscrowClaimPath(retainedQuote quote.Retained
 }
 
 func (useCase *SendPegoutUseCase) runEscrowClaim(ctx context.Context, retainedQuote quote.RetainedPegoutQuote) error {
-	pegoutQuote, err := useCase.loadEncodedEscrowQuote(ctx, retainedQuote)
+	loaded, err := useCase.loadClaimedEscrowQuote(ctx, retainedQuote)
 	if err != nil {
 		return err
 	}
-	if err = useCase.validateEscrowClaimed(ctx, retainedQuote, pegoutQuote); err != nil {
-		return err
-	}
+	pegoutQuote := &loaded.pegoutQuote
 
 	useCase.btcWalletMutex.Lock()
 	defer useCase.btcWalletMutex.Unlock()
 	if err = useCase.revalidateRetainedQuote(ctx, retainedQuote); err != nil {
 		return err
 	}
-	payment, paid, err := useCase.findEarlierPayment(ctx, retainedQuote, pegoutQuote)
+	payment, paid, err := useCase.findEarlierPayment(ctx, retainedQuote, loaded)
 	if err != nil {
 		return err
 	}
@@ -110,7 +111,7 @@ func (useCase *SendPegoutUseCase) runEscrowClaim(ctx context.Context, retainedQu
 		return err
 	}
 
-	retainedQuote, err = useCase.performSendPegout(ctx, retainedQuote, pegoutQuote, blockchain.TransactionReceipt{
+	retainedQuote, err = useCase.performSendPegout(ctx, retainedQuote, loaded, blockchain.TransactionReceipt{
 		TransactionHash: retainedQuote.UserRskTxHash,
 	})
 	return useCase.processSendPegoutResult(ctx, retainedQuote, pegoutQuote, err)
@@ -121,15 +122,15 @@ func (useCase *SendPegoutUseCase) runEscrowClaim(ctx context.Context, retainedQu
 func (useCase *SendPegoutUseCase) findEarlierPayment(
 	ctx context.Context,
 	retainedQuote quote.RetainedPegoutQuote,
-	pegoutQuote *quote.PegoutQuote,
+	loaded escrowQuote,
 ) (payment blockchain.BitcoinWalletPayment, found bool, err error) {
 	quoteHashBytes, err := hex.DecodeString(retainedQuote.QuoteHash)
 	if err != nil {
-		return blockchain.BitcoinWalletPayment{}, false, useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, err, false)
+		return blockchain.BitcoinWalletPayment{}, false, useCase.publishErrorEvent(ctx, retainedQuote, loaded.pegoutQuote, err, false)
 	}
-	payment, found, err = useCase.btcWallet.FindPaymentWithOpReturn(pegoutQuote.DepositScript, pegoutQuote.Value, quoteHashBytes)
+	payment, found, err = useCase.btcWallet.FindPaymentWithOpReturn(loaded.destination, loaded.pegoutQuote.Value, quoteHashBytes)
 	if err != nil {
-		return blockchain.BitcoinWalletPayment{}, false, useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, err, true)
+		return blockchain.BitcoinWalletPayment{}, false, useCase.publishErrorEvent(ctx, retainedQuote, loaded.pegoutQuote, err, true)
 	}
 	return payment, found, nil
 }
@@ -173,32 +174,21 @@ func (useCase *SendPegoutUseCase) processSendPegoutResult(
 	return nil
 }
 
-func (useCase *SendPegoutUseCase) loadEncodedEscrowQuote(ctx context.Context, retainedQuote quote.RetainedPegoutQuote) (*quote.PegoutQuote, error) {
+func (useCase *SendPegoutUseCase) loadClaimedEscrowQuote(ctx context.Context, retainedQuote quote.RetainedPegoutQuote) (escrowQuote, error) {
 	pegoutQuote, err := useCase.contracts.PegOutEscrow.GetPegOutQuote(retainedQuote.QuoteHash)
 	if err != nil {
-		return nil, useCase.publishErrorEvent(ctx, retainedQuote, quote.PegoutQuote{}, err, true)
+		return escrowQuote{}, useCase.publishErrorEvent(ctx, retainedQuote, quote.PegoutQuote{}, err, true)
 	}
-	if pegoutQuote.DepositScript, err = useCase.encodeHexAddress(pegoutQuote.DepositScript); err != nil {
-		return nil, useCase.publishErrorEvent(ctx, retainedQuote, quote.PegoutQuote{}, err, false)
+	// The escrow deletes the quote when it settles a peg-out and then returns it with every field empty,
+	// so the state is checked before the empty script can fail the conversion.
+	if err = useCase.validateEscrowClaimed(ctx, retainedQuote, &pegoutQuote); err != nil {
+		return escrowQuote{}, err
 	}
-	if pegoutQuote.BtcRefundAddress, err = useCase.encodeHexAddress(pegoutQuote.BtcRefundAddress); err != nil {
-		return nil, useCase.publishErrorEvent(ctx, retainedQuote, quote.PegoutQuote{}, err, false)
-	}
-	if pegoutQuote.LpBtcAddress, err = useCase.encodeHexAddress(pegoutQuote.LpBtcAddress); err != nil {
-		return nil, useCase.publishErrorEvent(ctx, retainedQuote, quote.PegoutQuote{}, err, false)
-	}
-	return &pegoutQuote, nil
-}
-
-func (useCase *SendPegoutUseCase) encodeHexAddress(hexAddress string) (string, error) {
-	addressBytes, err := hex.DecodeString(strings.TrimPrefix(hexAddress, "0x"))
+	destination, err := destinationAddress(useCase.rpc.Btc, pegoutQuote.DepositScript)
 	if err != nil {
-		return "", err
+		return escrowQuote{}, useCase.publishErrorEvent(ctx, retainedQuote, quote.PegoutQuote{}, err, false)
 	}
-	if len(addressBytes) == 0 {
-		return "", nil
-	}
-	return useCase.rpc.Btc.EncodeAddress(addressBytes)
+	return escrowQuote{pegoutQuote: pegoutQuote, destination: destination}, nil
 }
 
 func (useCase *SendPegoutUseCase) validateEscrowClaimed(
@@ -210,10 +200,14 @@ func (useCase *SendPegoutUseCase) validateEscrowClaimed(
 	if err != nil {
 		return useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, err, true)
 	}
-	if state != blockchain.EscrowedPegOutStateClaimed {
+	switch state {
+	case blockchain.EscrowedPegOutStateClaimed:
+		return nil
+	case blockchain.EscrowedPegOutStateRefunded:
+		return useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, EscrowRefundedError, false)
+	default:
 		return useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, usecases.WrongStateError, true)
 	}
-	return nil
 }
 
 func (useCase *SendPegoutUseCase) publishErrorEvent(
@@ -244,24 +238,24 @@ func (useCase *SendPegoutUseCase) publishErrorEvent(
 func (useCase *SendPegoutUseCase) performSendPegout(
 	ctx context.Context,
 	retainedQuote quote.RetainedPegoutQuote,
-	pegoutQuote *quote.PegoutQuote,
+	loaded escrowQuote,
 	receipt blockchain.TransactionReceipt,
 ) (quote.RetainedPegoutQuote, error) {
 	quoteHashBytes, err := hex.DecodeString(retainedQuote.QuoteHash)
 	if err != nil {
 		retainedQuote.UserRskTxHash = receipt.TransactionHash
-		return quote.RetainedPegoutQuote{}, useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, err, false)
+		return quote.RetainedPegoutQuote{}, useCase.publishErrorEvent(ctx, retainedQuote, loaded.pegoutQuote, err, false)
 	}
 
-	if err = useCase.validatePegoutTransaction(retainedQuote, pegoutQuote, quoteHashBytes); err != nil {
+	if err = useCase.validatePegoutTransaction(retainedQuote, loaded, quoteHashBytes); err != nil {
 		retainedQuote.UserRskTxHash = receipt.TransactionHash
 		errorStr := err.Error()
 		isNonRecoverable := strings.Contains(errorStr, "(non-recoverable)") ||
 			strings.Contains(errorStr, "reverted with:")
-		return quote.RetainedPegoutQuote{}, useCase.publishErrorEvent(ctx, retainedQuote, *pegoutQuote, err, !isNonRecoverable)
+		return quote.RetainedPegoutQuote{}, useCase.publishErrorEvent(ctx, retainedQuote, loaded.pegoutQuote, err, !isNonRecoverable)
 	}
 
-	txResult, err := useCase.btcWallet.SendWithOpReturn(pegoutQuote.DepositScript, pegoutQuote.Value, quoteHashBytes)
+	txResult, err := useCase.btcWallet.SendWithOpReturn(loaded.destination, loaded.pegoutQuote.Value, quoteHashBytes)
 	return setPaymentResult(retainedQuote, txResult, err), err
 }
 
@@ -298,12 +292,12 @@ func (useCase *SendPegoutUseCase) publishPaymentResult(
 
 func (useCase *SendPegoutUseCase) validatePegoutTransaction(
 	retainedQuote quote.RetainedPegoutQuote,
-	pegoutQuote *quote.PegoutQuote,
+	loaded escrowQuote,
 	quoteHashBytes []byte,
 ) error {
 	rawTx, err := useCase.btcWallet.CreateUnfundedTransactionWithOpReturn(
-		pegoutQuote.DepositScript,
-		pegoutQuote.Value,
+		loaded.destination,
+		loaded.pegoutQuote.Value,
 		quoteHashBytes,
 	)
 	if err != nil {
